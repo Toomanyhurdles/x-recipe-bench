@@ -104,8 +104,6 @@ pub struct EditorState {
     /// The Editor is laid out in two columns because one did not fit the
     /// window's height (the app widens the panel for it).
     pub two_columns: bool,
-    /// How wide one column of the Editor's controls is (measured).
-    pub column_width: f32,
     /// When the Editor last switched between one and two columns.
     pub layout_changed_at: f64,
     /// The settings as currently shown on the sliders.

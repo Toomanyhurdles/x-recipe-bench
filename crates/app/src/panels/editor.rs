@@ -90,12 +90,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         // The panel changes width next frame: make sure there is one.
         ui.ctx().request_repaint();
     }
-    let mut column_width_out = None;
     egui::ScrollArea::vertical().id_salt("editor_scroll").auto_shrink([true, false]).show(ui, |ui| {
         let settings = &mut state.editor.settings;
         let border = &mut state.border;
         let message = state.editor.message.clone();
-        let column_width = state.editor.column_width;
         let mut heights = (0.0, 0.0);
         if two {
             ui.columns(2, |columns| {
@@ -111,7 +109,6 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             });
         } else {
             let top = ui.cursor().top();
-            let left = ui.cursor().left();
             changed |= controls_first(ui, settings);
             heights.0 = ui.cursor().top() - top;
             changed |= controls_second(ui, settings);
@@ -121,19 +118,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 hint(ui, text);
             }
             heights.1 = ui.cursor().top() - top - heights.0;
-            // How wide the controls need to be, for sizing the panel.
-            let wide = ui.min_rect().right() - left;
-            if (wide - column_width).abs() > 1.0 {
-                column_width_out = Some(wide);
-            }
         }
         // The height one column would need, for the next frame's choice.
         ui.data_mut(|d| d.insert_temp(tall, heights.0 + heights.1));
     });
-    if let Some(w) = column_width_out {
-        state.editor.column_width = w;
-        ui.ctx().request_repaint();
-    }
 
     if changed {
         state.editor.pending_since = Some(std::time::Instant::now());
@@ -375,7 +363,7 @@ fn whole_slider(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i3
 
 fn level_combo(ui: &mut Ui, id: &str, value: &mut Level) -> bool {
     let mut changed = false;
-    egui::ComboBox::from_id_salt(id).selected_text(value.label()).show_ui(ui, |ui| {
+    combo(id).selected_text(value.label()).show_ui(ui, |ui| {
         for level in [Level::Off, Level::Weak, Level::Strong] {
             changed |= ui.selectable_value(value, level, level.label()).changed();
         }
@@ -390,6 +378,19 @@ fn section(ui: &mut Ui, title: &str) {
 
 fn grid<R>(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Grid::new(id).num_columns(2).spacing([8.0, 5.0]).min_col_width(LABEL_WIDTH).show(ui, body).inner
+}
+
+/// Width of every dropdown in the Editor; longer choices are cut short
+/// (with "…") rather than widening the panel.
+const COMBO_WIDTH: f32 = 128.0;
+/// Width of one column of the Editor's controls: names, then the widest
+/// control (a colour pad with its numbers). Fixed, so the panel keeps the
+/// same width whatever recipe is chosen.
+pub const COLUMN_WIDTH: f32 = LABEL_WIDTH + 8.0 + 168.0;
+
+/// A dropdown of the Editor's fixed width.
+fn combo<'a>(id: impl egui::AsIdSalt) -> egui::ComboBox<'a> {
+    egui::ComboBox::from_id_salt(id).width(COMBO_WIDTH).truncate()
 }
 
 /// Width of the column of setting names. Longer names wrap onto a second line.
@@ -431,7 +432,7 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
         let mut c = false;
         c |= row(ui, "Film simulation", &mut s.film_simulation, 0x01, |ui, code| {
             let mut c = false;
-            egui::ComboBox::from_id_salt("film_simulation")
+            combo("film_simulation")
                 .selected_text(film_simulation_name(*code).unwrap_or("?"))
                 .height(420.0)
                 .show_ui(ui, |ui| {
@@ -448,7 +449,7 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
                 level => format!("{} · {}", level.label(), if g.large { "large" } else { "small" }),
             };
             let mut c = false;
-            egui::ComboBox::from_id_salt("grain").selected_text(label(g)).show_ui(ui, |ui| {
+            combo("grain").selected_text(label(g)).show_ui(ui, |ui| {
                 for choice in [
                     Grain { strength: Level::Off, large: false },
                     Grain { strength: Level::Weak, large: false },
@@ -486,7 +487,7 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
                     .map(|(_, _, name)| name.to_string())
                     .unwrap_or_else(|| "?".into()),
             };
-            egui::ComboBox::from_id_salt("white_balance").selected_text(label).height(360.0).show_ui(ui, |ui| {
+            combo("white_balance").selected_text(label).height(360.0).show_ui(ui, |ui| {
                 c |= ui.selectable_value(wb, WhiteBalance::AsShot, "As shot").changed();
                 for (code, _, name) in WHITE_BALANCES {
                     if *code == WB_TEMPERATURE {
@@ -500,11 +501,14 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
                     }
                 }
             });
-            if let WhiteBalance::Kelvin(k) = wb {
-                c |= ui.add(egui::DragValue::new(k).range(2500..=10000).speed(10).suffix(" K")).changed();
-            }
             c
         });
+        // A colour temperature gets its own row, so the dropdown stays narrow.
+        if let Some(WhiteBalance::Kelvin(k)) = &mut s.white_balance {
+            name(ui, "Temperature", true);
+            c |= ui.add(egui::DragValue::new(k).range(2500..=10000).speed(10).suffix(" K")).changed();
+            ui.end_row();
+        }
         c |= pad_row(ui, "WB shift", ("R", "B"), &mut s.wb_shift_red, &mut s.wb_shift_blue, 9, 1, &pad::WB_SHIFT);
         c
     });
@@ -514,7 +518,7 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
         let mut c = false;
         c |= row(ui, "Dynamic range", &mut s.dynamic_range, 100, |ui, dr| {
             let mut c = false;
-            egui::ComboBox::from_id_salt("dynamic_range").selected_text(format!("DR{dr}")).show_ui(ui, |ui| {
+            combo("dynamic_range").selected_text(format!("DR{dr}")).show_ui(ui, |ui| {
                 for value in [100, 200, 400] {
                     c |= ui.selectable_value(dr, value, format!("DR{value}")).changed();
                 }
@@ -595,7 +599,7 @@ fn colour_choice(ui: &mut Ui, colour: &mut [u8; 3]) {
         let (swatch, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
         let [r, g, b] = *colour;
         ui.painter().rect(swatch, 3.0, egui::Color32::from_rgb(r, g, b), ui.visuals().widgets.inactive.bg_stroke, egui::StrokeKind::Inside);
-        egui::ComboBox::from_id_salt("border_colour").selected_text(name).show_ui(ui, |ui| {
+        combo("border_colour").selected_text(name).show_ui(ui, |ui| {
             for (label, value) in NAMED {
                 if ui.selectable_label(*colour == value, label).clicked() {
                     *colour = value;

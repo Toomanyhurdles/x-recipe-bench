@@ -498,9 +498,9 @@ impl App {
         }
         let state = &mut self.state;
 
-        // Only as wide as its controls need (the panel grows to fit them);
-        // twice that when the Editor needs two columns to fit the height.
-        let column = state.editor.column_width.max(240.0);
+        // Only as wide as its controls need, and the same width whatever the
+        // recipe; twice that when the Editor needs two columns to fit the height.
+        let column = crate::panels::editor::COLUMN_WIDTH;
         let editor = if state.editor.two_columns {
             egui::Panel::right("editor_panel_wide").resizable(false).exact_size(2.0 * column + 24.0)
         } else {
