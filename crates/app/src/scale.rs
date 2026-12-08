@@ -67,18 +67,108 @@ impl Scale {
         self.size = (self.size * 100.0).round() / 100.0;
     }
 
-    /// Sets egui's zoom so the interface is drawn at the right size on the
-    /// monitor the main window is on. Cheap; called every frame.
-    pub fn apply(&self, ctx: &egui::Context) {
+}
+
+/// Applies a [`Scale`] to the window, steadily.
+///
+/// Changing the size changes how egui measures the window and the monitor,
+/// and on a real desktop those measurements can arrive a frame late; a
+/// naive "set the size from what we see" then flips back and forth every
+/// frame (the screen flickers). So: the monitor is measured in pixels from
+/// the system where possible, a new size must be asked for consistently for
+/// a moment before it is used, nothing changes for a second after a change,
+/// and if the size still keeps changing, automatic sizing gives up for this
+/// run and says so in the Log. Changes to the size setting itself apply at once.
+#[derive(Default)]
+pub struct Scaler {
+    /// The zoom wanted, and since when it has been wanted.
+    candidate: Option<(f32, f64)>,
+    /// When the zoom was last changed, and the recent changes.
+    changes: Vec<f64>,
+    /// The size setting last applied.
+    size: Option<f32>,
+    /// Automatic sizing stopped itself (it kept changing).
+    gave_up: bool,
+    /// The last monitor measurement, and when it was taken.
+    monitor: Option<(Option<egui::Vec2>, f64)>,
+}
+
+impl Scaler {
+    /// Call once a frame. `monitor_px` measures, in pixels, the monitor the
+    /// window is on (`None` if the system cannot say). Returns a line for
+    /// the Log when something worth knowing happened.
+    pub fn apply(&mut self, scale: &Scale, ctx: &egui::Context, monitor_px: impl FnOnce() -> Option<egui::Vec2>) -> Option<String> {
+        let now = ctx.input(|i| i.time);
         let native = ctx.native_pixels_per_point().unwrap_or(1.0);
-        // The monitor's size, which egui gives in the interface's current
-        // units: back to pixels with the current scale.
-        let now = ctx.pixels_per_point();
-        let monitor = ctx.input_for(egui::ViewportId::ROOT, |i| i.viewport().monitor_size).map(|s| s * now);
-        let wanted = self.pixels_per_point(monitor, native) / native;
-        if (ctx.zoom_factor() - wanted).abs() > 0.005 {
-            ctx.set_zoom_factor(wanted);
+        let setting_changed = self.size != Some(scale.size);
+        let mut scale = *scale;
+        if self.gave_up {
+            scale.auto = false;
         }
+
+        // The monitor, asked for at most twice a second.
+        let monitor = match self.monitor {
+            Some((m, at)) if now - at < 0.5 => m,
+            _ => {
+                let m = if scale.auto { monitor_px() } else { None };
+                self.monitor = Some((m, now));
+                m
+            }
+        };
+        let wanted = scale.pixels_per_point(monitor, native) / native;
+        let current = ctx.zoom_factor();
+        if (current - wanted).abs() < 0.01 {
+            self.candidate = None;
+            self.size = Some(scale.size);
+            return None;
+        }
+        let set = |this: &mut Scaler| {
+            ctx.set_zoom_factor(wanted);
+            this.size = Some(scale.size);
+            this.candidate = None;
+            this.changes.retain(|t| now - t < 10.0);
+            this.changes.push(now);
+            ctx.request_repaint();
+        };
+        let note = match monitor {
+            Some(px) => format!("Interface size set to {:.0} % for a {:.0} × {:.0} monitor.", wanted * native * 100.0, px.x, px.y),
+            None => format!("Interface size set to {:.0} %.", wanted * native * 100.0),
+        };
+        if setting_changed {
+            set(self);
+            return Some(note);
+        }
+        // Settle: nothing more for a second after a change.
+        if let Some(&last) = self.changes.last() {
+            if now - last < 1.0 {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.05 - (now - last)));
+                return None;
+            }
+        }
+        // The same new size must be wanted for a moment.
+        match self.candidate {
+            Some((z, since)) if (z - wanted).abs() < 0.01 => {
+                if now - since < 0.3 {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(0.32 - (now - since)));
+                    return None;
+                }
+            }
+            _ => {
+                self.candidate = Some((wanted, now));
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(0.32));
+                return None;
+            }
+        }
+        set(self);
+        // Too many changes in a short time: something is fighting it.
+        if scale.auto && self.changes.len() >= 4 {
+            self.gave_up = true;
+            return Some(format!(
+                "{note} Automatic sizing kept changing the size, so it is off until the app is restarted. \
+                 Settings → Size on screen can set the size by hand."
+            ));
+        }
+        Some(note)
     }
 }
 

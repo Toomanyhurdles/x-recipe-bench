@@ -104,6 +104,8 @@ pub struct EditorState {
     /// The Editor is laid out in two columns because one did not fit the
     /// window's height (the app widens the panel for it).
     pub two_columns: bool,
+    /// When the Editor last switched between one and two columns.
+    pub layout_changed_at: f64,
     /// The settings as currently shown on the sliders.
     pub settings: Settings,
     /// The settings as last loaded from or saved to the recipe file.

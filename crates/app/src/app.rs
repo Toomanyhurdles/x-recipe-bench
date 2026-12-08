@@ -28,6 +28,8 @@ pub struct App {
     /// The app's icon, loaded once for drawing.
     icon_texture: Option<egui::TextureHandle>,
     icon: std::sync::Arc<egui::IconData>,
+    /// Applies the interface size steadily (see scale.rs).
+    scaler: crate::scale::Scaler,
     /// The strip of flyouts down the left edge, and which one is open.
     flyouts: crate::flyouts::Flyouts,
     /// The Photos panel is shown as a window of its own.
@@ -200,6 +202,7 @@ impl App {
             frame,
             system_title_bar: settings.system_title_bar,
             flyouts: Default::default(),
+            scaler: Default::default(),
             photos_undocked: false,
             photos_place: settings.photos_place,
             photos_opened_at: None,
@@ -1372,7 +1375,21 @@ impl eframe::App for App {
         self.state.photo_double_clicked = false;
         self.handle_events(&ctx);
         self.keyboard(&ctx);
-        self.state.scale.apply(&ctx);
+        {
+            // The monitor the window's middle is on, in pixels, from the system.
+            let buttons = &self.buttons;
+            let monitor = || {
+                let ppp = ctx.pixels_per_point();
+                let centre = windows::frame_of(&ctx, egui::ViewportId::ROOT).map(|f| ((f.x + f.w / 2.0) * ppp, (f.y + f.h / 2.0) * ppp));
+                centre
+                    .and_then(|(x, y)| buttons.monitor_size(x, y))
+                    .map(|(w, h)| egui::vec2(w, h))
+                    .or_else(|| ctx.input_for(egui::ViewportId::ROOT, |i| i.viewport().monitor_size).map(|s| s * ppp))
+            };
+            if let Some(line) = self.scaler.apply(&self.state.scale, &ctx, monitor) {
+                self.state.log(line);
+            }
+        }
         self.dropped_files(&ctx);
         self.auto_render(&ctx);
 

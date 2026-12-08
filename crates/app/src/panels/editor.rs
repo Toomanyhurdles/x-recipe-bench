@@ -71,9 +71,21 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     let two = state.editor.two_columns;
     // Two columns only while the window is wide enough for them and a
     // usable preview; in a smaller window the Editor scrolls instead.
-    let wide_enough = ui.ctx().content_rect().width() >= TWO_COLUMNS_NEED_WINDOW;
-    let next = wide_enough && if two { needed > room * 0.98 } else { needed > room };
-    if next != two {
+    // Generous margins both ways, and at most one switch a second, so it
+    // can never flip back and forth.
+    let width = ui.ctx().content_rect().width();
+    let next = if two {
+        width >= TWO_COLUMNS_NEED_WINDOW - 60.0 && needed > room * 0.9
+    } else {
+        width >= TWO_COLUMNS_NEED_WINDOW && needed > room
+    };
+    let now = ui.input(|i| i.time);
+    let calm = now - state.editor.layout_changed_at >= 1.0;
+    if next != two && !calm {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.05 - (now - state.editor.layout_changed_at)));
+    }
+    if next != two && calm {
+        state.editor.layout_changed_at = now;
         state.editor.two_columns = next;
         // The panel changes width next frame: make sure there is one.
         ui.ctx().request_repaint();

@@ -69,6 +69,25 @@ impl Buttons {
         }
     }
 
+    /// The full size, in pixels, of the monitor that contains the point.
+    /// `None` if unknown (not Linux, or no X server).
+    pub fn monitor_size(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        #[cfg(target_os = "linux")]
+        {
+            use x11rb::protocol::randr::ConnectionExt as _;
+            let (connection, root) = self.x11.as_ref()?;
+            let monitors = connection.randr_get_monitors(*root, true).ok()?.reply().ok()?.monitors;
+            let all: Vec<(f32, f32, f32, f32)> =
+                monitors.iter().map(|m| (m.x as f32, m.y as f32, m.width as f32, m.height as f32)).collect();
+            monitor_at(&all, x, y).map(|(_, _, w, h)| (w, h))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (x, y);
+            None
+        }
+    }
+
     /// Where the mouse pointer is, in screen pixels. `None` if unknown.
     pub fn pointer_position(&self) -> Option<(f32, f32)> {
         #[cfg(target_os = "linux")]
