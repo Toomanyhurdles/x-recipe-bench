@@ -90,10 +90,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         // The panel changes width next frame: make sure there is one.
         ui.ctx().request_repaint();
     }
-    egui::ScrollArea::vertical().id_salt("editor_scroll").auto_shrink(false).show(ui, |ui| {
+    let mut column_width_out = None;
+    egui::ScrollArea::vertical().id_salt("editor_scroll").auto_shrink([true, false]).show(ui, |ui| {
         let settings = &mut state.editor.settings;
         let border = &mut state.border;
         let message = state.editor.message.clone();
+        let column_width = state.editor.column_width;
         let mut heights = (0.0, 0.0);
         if two {
             ui.columns(2, |columns| {
@@ -109,6 +111,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             });
         } else {
             let top = ui.cursor().top();
+            let left = ui.cursor().left();
             changed |= controls_first(ui, settings);
             heights.0 = ui.cursor().top() - top;
             changed |= controls_second(ui, settings);
@@ -118,10 +121,19 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
                 hint(ui, text);
             }
             heights.1 = ui.cursor().top() - top - heights.0;
+            // How wide the controls need to be, for sizing the panel.
+            let wide = ui.min_rect().right() - left;
+            if (wide - column_width).abs() > 1.0 {
+                column_width_out = Some(wide);
+            }
         }
         // The height one column would need, for the next frame's choice.
         ui.data_mut(|d| d.insert_temp(tall, heights.0 + heights.1));
     });
+    if let Some(w) = column_width_out {
+        state.editor.column_width = w;
+        ui.ctx().request_repaint();
+    }
 
     if changed {
         state.editor.pending_since = Some(std::time::Instant::now());
@@ -151,6 +163,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
 fn header(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>) {
     let dirty = state.editor.dirty();
     let has_file = state.recipes.active.is_some();
+    // The recipe's name and its buttons share a line when there is room.
     ui.horizontal_wrapped(|ui| {
         ui.strong(state.look_name());
         if ui
@@ -182,7 +195,7 @@ fn header(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>) {
         ui.add(
             egui::TextEdit::singleline(&mut state.editor.name)
                 .hint_text("Name for a new recipe")
-                .desired_width(150.0),
+                .desired_width(130.0),
         );
         let can = !state.editor.name.trim().is_empty() && !state.editor.settings.is_empty();
         if ui
@@ -234,8 +247,9 @@ fn description(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>) {
         ui.add(
             egui::TextEdit::multiline(text)
                 .hint_text("Description (stored in the recipe file, shown when hovering)")
-                .desired_rows(2)
-                .desired_width(f32::INFINITY),
+                .desired_rows(3)
+                // As wide as the panel already is: it wraps rather than widening it.
+                .desired_width(ui.available_width()),
         );
         if text.trim() != stored.trim() && ui.button("Save description").clicked() {
             *action = Some(Action::SaveDescription);
@@ -259,7 +273,7 @@ fn row<T: Clone>(
 ) -> bool {
     let mut changed = false;
     let mut on = value.is_some();
-    if ui.checkbox(&mut on, label).changed() {
+    if tick(ui, &mut on, label) {
         *value = if on { Some(default) } else { None };
         changed = true;
     }
@@ -287,7 +301,7 @@ fn pad_row(
 ) -> bool {
     let mut changed = false;
     let mut on = across.is_some() || up.is_some();
-    if ui.checkbox(&mut on, label).changed() {
+    if tick(ui, &mut on, label) {
         *across = on.then_some(0);
         *up = on.then_some(0);
         changed = true;
@@ -335,6 +349,7 @@ fn photo_look(state: &AppState) -> Option<Settings> {
 
 /// A slider over tenths (15 = +1.5) that shows menu values.
 fn tone_slider(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32>, step: i32) -> bool {
+    ui.spacing_mut().slider_width = SLIDER_WIDTH;
     ui.add(
         egui::Slider::new(value, range)
             .step_by(step as f64)
@@ -353,6 +368,7 @@ fn tone_slider(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32
 }
 
 fn whole_slider(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32>) -> bool {
+    ui.spacing_mut().slider_width = SLIDER_WIDTH;
     ui.add(egui::Slider::new(value, range).custom_formatter(|v, _| if v == 0.0 { "0".into() } else { format!("{v:+.0}") }))
         .changed()
 }
@@ -373,7 +389,36 @@ fn section(ui: &mut Ui, title: &str) {
 }
 
 fn grid<R>(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Grid::new(id).num_columns(2).spacing([10.0, 5.0]).min_col_width(118.0).show(ui, body).inner
+    egui::Grid::new(id).num_columns(2).spacing([8.0, 5.0]).min_col_width(LABEL_WIDTH).show(ui, body).inner
+}
+
+/// Width of the column of setting names. Longer names wrap onto a second line.
+const LABEL_WIDTH: f32 = 128.0;
+/// Length of every slider in the Editor (each has a number beside it).
+const SLIDER_WIDTH: f32 = 72.0;
+
+/// A tick box with its name beside it, the name wrapping within the name
+/// column. Clicking the name ticks the box too. Returns true if it changed.
+fn tick(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.set_max_width(LABEL_WIDTH);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let mut changed = ui.add(egui::Checkbox::without_text(on)).changed();
+        if ui.add(egui::Label::new(label).wrap().sense(egui::Sense::click())).clicked() {
+            *on = !*on;
+            changed = true;
+        }
+        changed
+    })
+    .inner
+}
+
+/// A setting's name with no tick box, wrapping within the name column.
+fn name(ui: &mut Ui, label: &str, enabled: bool) {
+    ui.horizontal(|ui| {
+        ui.set_max_width(LABEL_WIDTH);
+        ui.add_enabled(enabled, egui::Label::new(label).wrap());
+    });
 }
 
 /// The first half of the controls: Look, White balance, Tone. Returns true
@@ -397,10 +442,27 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
             c
         });
         c |= row(ui, "Grain", &mut s.grain, Grain { strength: Level::Weak, large: false }, |ui, g| {
-            let mut c = level_combo(ui, "grain", &mut g.strength);
-            if g.strength != Level::Off {
-                c |= ui.checkbox(&mut g.large, "Large").changed();
-            }
+            // Strength and size in one list, so no extra box sits beside it.
+            let label = |g: &Grain| match g.strength {
+                Level::Off => "Off".to_string(),
+                level => format!("{} · {}", level.label(), if g.large { "large" } else { "small" }),
+            };
+            let mut c = false;
+            egui::ComboBox::from_id_salt("grain").selected_text(label(g)).show_ui(ui, |ui| {
+                for choice in [
+                    Grain { strength: Level::Off, large: false },
+                    Grain { strength: Level::Weak, large: false },
+                    Grain { strength: Level::Weak, large: true },
+                    Grain { strength: Level::Strong, large: false },
+                    Grain { strength: Level::Strong, large: true },
+                ] {
+                    let current = g.strength == choice.strength && (choice.strength == Level::Off || g.large == choice.large);
+                    if ui.selectable_label(current, label(&choice)).clicked() && !current {
+                        *g = choice;
+                        c = true;
+                    }
+                }
+            });
             c
         });
         c |= row(ui, "Color Chrome", &mut s.color_chrome, Level::Weak, |ui, l| level_combo(ui, "chrome", l));
@@ -462,6 +524,7 @@ fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
         c |= row(ui, "Highlight", &mut s.highlight, 0, |ui, v| tone_slider(ui, v, -20..=40, 5));
         c |= row(ui, "Shadow", &mut s.shadow, 0, |ui, v| tone_slider(ui, v, -20..=40, 5));
         c |= row(ui, "Exposure", &mut s.exposure_thirds, 0, |ui, v| {
+            ui.spacing_mut().slider_width = SLIDER_WIDTH;
             ui.add(egui::Slider::new(v, -9..=9).custom_formatter(|v, _| exposure_label(v as i32))).changed()
         });
         c
@@ -497,56 +560,57 @@ fn controls_second(ui: &mut Ui, s: &mut Settings) -> bool {
 fn border_controls(ui: &mut Ui, border: &mut Border) {
     section(ui, "Finish");
     grid(ui, "editor_finish", |ui| {
-        ui.checkbox(&mut border.on, "Border")
-            .on_hover_text("Adds a border around the photo, in the preview and in exported JPEGs. Not saved in the recipe.");
-        ui.add_enabled_ui(border.on, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = 110.0;
-                ui.add(egui::Slider::new(&mut border.percent, 0.0..=Border::MAX_PERCENT).step_by(0.5).show_value(false));
-                ui.add(
-                    egui::DragValue::new(&mut border.percent)
-                        .range(0.0..=Border::MAX_PERCENT)
-                        .speed(0.1)
-                        .max_decimals(1)
-                        .suffix(" %"),
-                )
-                .on_hover_text("Border width as a percentage of the photo's shorter side. Click to type a number.");
-            });
-        });
+        tick(ui, &mut border.on, "Border")
+            ;
+        ui.add_enabled_ui(border.on, |ui| percent_control(ui, &mut border.percent, "Border width as a percentage of the photo's shorter side. Click the number to type one."));
         ui.end_row();
 
-        ui.add_enabled(border.on, egui::Label::new("Wider bottom edge"));
-        ui.add_enabled_ui(border.on, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = 110.0;
-                ui.add(egui::Slider::new(&mut border.bottom_extra, 0.0..=Border::MAX_PERCENT).step_by(0.5).show_value(false));
-                ui.add(
-                    egui::DragValue::new(&mut border.bottom_extra)
-                        .range(0.0..=Border::MAX_PERCENT)
-                        .speed(0.1)
-                        .max_decimals(1)
-                        .suffix(" %"),
-                )
-                .on_hover_text("Extra width on the bottom edge only, for a print look.");
-            });
-        });
+        name(ui, "Wider bottom edge", border.on);
+        ui.add_enabled_ui(border.on, |ui| percent_control(ui, &mut border.bottom_extra, "Extra width on the bottom edge only, for a print look."));
         ui.end_row();
 
-        ui.add_enabled(border.on, egui::Label::new("Border colour"));
-        ui.add_enabled_ui(border.on, |ui| {
-            ui.horizontal(|ui| {
-                ui.color_edit_button_srgb(&mut border.color);
-                for (name, colour) in [("White", [255, 255, 255]), ("Black", [0, 0, 0]), ("Grey", [128, 128, 128])] {
-                    if ui.small_button(name).clicked() {
-                        border.color = colour;
-                    }
-                }
-            });
-        });
+        name(ui, "Border colour", border.on);
+        ui.add_enabled_ui(border.on, |ui| colour_choice(ui, &mut border.color));
         ui.end_row();
     });
     ui.add_space(6.0);
 }
+
+/// A short slider and a number box for a percentage of the border.
+fn percent_control(ui: &mut Ui, value: &mut f32, hint: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().slider_width = SLIDER_WIDTH;
+        ui.add(egui::Slider::new(value, 0.0..=Border::MAX_PERCENT).step_by(0.5).show_value(false));
+        ui.add(egui::DragValue::new(value).range(0.0..=Border::MAX_PERCENT).speed(0.1).max_decimals(1).suffix(" %"))
+            .on_hover_text(hint);
+    });
+}
+
+/// The border colour: one dropdown with a swatch, offering white, black,
+/// grey or any colour from a picker.
+fn colour_choice(ui: &mut Ui, colour: &mut [u8; 3]) {
+    const NAMED: [(&str, [u8; 3]); 3] = [("White", [255, 255, 255]), ("Black", [0, 0, 0]), ("Grey", [128, 128, 128])];
+    let name = NAMED.iter().find(|(_, c)| c == colour).map(|(n, _)| *n).unwrap_or("Custom");
+    ui.horizontal(|ui| {
+        let (swatch, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+        let [r, g, b] = *colour;
+        ui.painter().rect(swatch, 3.0, egui::Color32::from_rgb(r, g, b), ui.visuals().widgets.inactive.bg_stroke, egui::StrokeKind::Inside);
+        egui::ComboBox::from_id_salt("border_colour").selected_text(name).show_ui(ui, |ui| {
+            for (label, value) in NAMED {
+                if ui.selectable_label(*colour == value, label).clicked() {
+                    *colour = value;
+                }
+            }
+            ui.separator();
+            ui.label("Custom");
+            let mut c = egui::Color32::from_rgb(colour[0], colour[1], colour[2]);
+            if egui::widgets::color_picker::color_picker_color32(ui, &mut c, egui::widgets::color_picker::Alpha::Opaque) {
+                *colour = [c.r(), c.g(), c.b()];
+            }
+        });
+    });
+}
+
 
 fn perform(state: &mut AppState, action: Action) {
     let message = match action {

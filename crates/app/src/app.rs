@@ -498,12 +498,13 @@ impl App {
         }
         let state = &mut self.state;
 
-        // Twice as wide when the Editor needs two columns to fit the height
-        // (each column is about 410 wide at its narrowest).
+        // Only as wide as its controls need (the panel grows to fit them);
+        // twice that when the Editor needs two columns to fit the height.
+        let column = state.editor.column_width.max(240.0);
         let editor = if state.editor.two_columns {
-            egui::Panel::right("editor_panel_wide").resizable(false).exact_size(840.0)
+            egui::Panel::right("editor_panel_wide").resizable(false).exact_size(2.0 * column + 24.0)
         } else {
-            egui::Panel::right("editor_panel").resizable(true).default_size(340.0).size_range(280.0..=560.0)
+            egui::Panel::right("editor_panel_narrow").resizable(false).exact_size(column + 16.0)
         };
         editor.show(ui, |ui| {
             dock::heading(ui, Panel::Editor);

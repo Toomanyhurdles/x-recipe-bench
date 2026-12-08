@@ -42,6 +42,9 @@ project is run. Keep it current when something here changes.
   Smallest supported screen: 1366 × 768, where every control must be visible
   without scrolling; only lists (photos, recipes, log, slots) scroll. The
   Editor switches to two columns when one does not fit.
+- The Editor is only as wide as its controls: names wrap in a fixed name
+  column, short sliders with a number beside them, grain strength and size
+  in one dropdown, border colour as one dropdown (White, Black, Grey, Custom).
 - The desktop's camera service (gvfs) is pushed aside automatically only when
   the app connects at startup; later connections show the "Free the camera
   and connect" button.
