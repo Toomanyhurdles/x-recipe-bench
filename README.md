@@ -89,8 +89,10 @@ One fixed screen, left to right:
 
 | Panel | What it is for |
 |---|---|
-| **Photos** | Thumbnails of the open folder, with stars, filters and sorting. The only panel that can be undocked into its own window. |
-| **Info, Camera, Camera Slots, Log** | A strip: the selected photo's details, the camera connection, the camera's custom slots, and a record of what happened. |
+| **Flyout strip** | A thin strip down the left edge with one tab per flyout. Rest the mouse on a tab and its flyout opens over the screen; move away and it closes after a moment (half a second for Photos, a couple of seconds for the others). Clicking a tab opens or closes it at once; Esc closes it. |
+| **Photos** (flyout) | Thumbnails of the open folder, with stars, filters and sorting, over the whole window. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
+| **Info · Camera · Log** (flyout) | The selected photo's details, the camera connection, the camera's custom slots, and a record of what happened. |
+| **Histogram** (flyout) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
 | **Preview** | The selected photo as the camera develops it: 1, 2 or 4 copies side by side, each with its own recipe. |
 | **Recipes** | The recipe list. The card for the recipe under the mouse opens to its left. |
 | **Editor** | Every setting of the current recipe, plus the border. |

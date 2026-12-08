@@ -198,6 +198,13 @@ pub struct AppState {
     pub embedded: Option<(PathBuf, Slot)>,
     /// Camera-developed previews, newest last.
     pub developed: Vec<(PreviewKey, TextureHandle)>,
+    /// The histograms of those previews (same keys, same limit).
+    pub histograms: Vec<(PreviewKey, crate::histogram::Histogram)>,
+    /// The histogram of the selected photo's embedded picture.
+    pub embedded_histogram: Option<(PathBuf, crate::histogram::Histogram)>,
+    /// A photo was double-clicked in the Photos list this frame (the
+    /// Photos flyout closes on it).
+    pub photo_double_clicked: bool,
     /// Previews the camera has been asked for and not yet delivered.
     pub developing: Vec<PreviewKey>,
     /// Previews that failed, and why.
@@ -604,6 +611,27 @@ impl AppState {
         self.developed.iter().find(|(k, _)| k == key).map(|(_, t)| t)
     }
 
+    /// The histogram of the picture the highlighted copy shows: its
+    /// developed picture, or the embedded one while that is all there is.
+    pub fn shown_histogram(&self) -> Option<&crate::histogram::Histogram> {
+        let key = self.current_key()?;
+        if self.developed_for(&key).is_some() {
+            return self.histograms.iter().find(|(k, _)| k == &key).map(|(_, h)| h);
+        }
+        match &self.embedded_histogram {
+            Some((raf, h)) if raf == &key.raf => Some(h),
+            _ => None,
+        }
+    }
+
+    pub fn store_histogram(&mut self, key: PreviewKey, histogram: crate::histogram::Histogram) {
+        self.histograms.retain(|(k, _)| k != &key);
+        self.histograms.push((key, histogram));
+        if self.histograms.len() > DEVELOPED_CACHE {
+            self.histograms.remove(0);
+        }
+    }
+
     pub fn store_developed(&mut self, key: PreviewKey, texture: TextureHandle) {
         self.developed.retain(|(k, _)| k != &key);
         self.developed.push((key, texture));
@@ -615,6 +643,7 @@ impl AppState {
     /// Forgets previews made with recipes, after recipe files changed.
     pub fn forget_recipe_previews(&mut self) {
         self.developed.retain(|(k, _)| k.recipe.is_none());
+        self.histograms.retain(|(k, _)| k.recipe.is_none());
     }
 
     /// Asks which recipe files to import. Several can be chosen at once.

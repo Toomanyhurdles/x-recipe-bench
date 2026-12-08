@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let Some(raf) = state.selected.clone() else {
-        ui.centered_and_justified(|ui| hint(ui, "Select a photo in the Library."));
+        ui.centered_and_justified(|ui| hint(ui, "Point at Photos on the left edge to choose a photo."));
         return;
     };
     // While a crop is being adjusted, the editor takes the panel's place.

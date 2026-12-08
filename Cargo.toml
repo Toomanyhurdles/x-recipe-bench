@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/camera", "crates/recipes", "crates/app"]
 
 [workspace.package]
-version = "0.19.0"
+version = "0.20.0"
 edition = "2021"
 
 # Shared libraries from craft-libs (github.com/storytold/craft-libs, MIT OR Apache-2.0).

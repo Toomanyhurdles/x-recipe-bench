@@ -81,7 +81,9 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     if let Some((index, open)) = clicked {
         let path = files[index].clone();
         state.select(&path);
-        let _ = open;
+        if open {
+            state.photo_double_clicked = true;
+        }
     }
 }
 

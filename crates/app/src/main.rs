@@ -26,6 +26,8 @@ mod chrome;
 mod dock;
 mod events;
 mod export;
+mod flyouts;
+mod histogram;
 mod image_worker;
 mod jpeg;
 mod resize;

@@ -28,6 +28,8 @@ pub struct App {
     /// The app's icon, loaded once for drawing.
     icon_texture: Option<egui::TextureHandle>,
     icon: std::sync::Arc<egui::IconData>,
+    /// The strip of flyouts down the left edge, and which one is open.
+    flyouts: crate::flyouts::Flyouts,
     /// The Photos panel is shown as a window of its own.
     photos_undocked: bool,
     /// Where that window is on the screen, as the system last reported.
@@ -85,6 +87,9 @@ impl App {
             thumbnails: HashMap::new(),
             embedded: None,
             developed: Vec::new(),
+            histograms: Vec::new(),
+            embedded_histogram: None,
+            photo_double_clicked: false,
             developing: Vec::new(),
             develop_errors: Vec::new(),
             // Always four copies to begin with, for comparing recipes.
@@ -187,6 +192,7 @@ impl App {
             // The app always opens with the Photos panel docked.
             frame,
             system_title_bar: settings.system_title_bar,
+            flyouts: Default::default(),
             photos_undocked: false,
             photos_place: settings.photos_place,
             photos_opened_at: None,
@@ -231,6 +237,7 @@ impl App {
                     if let Some(recipe) = &key.recipe {
                         state.recipes.notes.insert(recipe.clone(), notes);
                     }
+                    state.store_histogram(key.clone(), crate::histogram::Histogram::of(&image));
                     let texture = ctx.load_texture(format!("developed:{name}:{look}"), image, TextureOptions::LINEAR);
                     state.developing.retain(|k| k != &key);
                     state.store_developed(key, texture);
@@ -263,6 +270,11 @@ impl App {
                     state.log(format!("Exported {} in {seconds:.1}s.", dest.display()));
                 }
                 AppEvent::Embedded { raf, kind, image } => {
+                    if kind == EmbeddedKind::Large && state.selected.as_ref() == Some(&raf) {
+                        if let Some(image) = &image {
+                            state.embedded_histogram = Some((raf.clone(), crate::histogram::Histogram::of(image)));
+                        }
+                    }
                     let slot = match image {
                         Some(image) => Slot::Ready(ctx.load_texture(
                             format!("embedded:{}", raf.display()),
@@ -468,63 +480,13 @@ impl App {
     /// Recipes list; the Editor. The lines between them can be dragged to
     /// change widths, but nothing can be closed or rearranged.
     fn fixed_screen(&mut self, ui: &mut egui::Ui) {
-        let state = &mut self.state;
-        if !self.photos_undocked {
-            // Wide enough for three columns of thumbnails to begin with.
-            let three_columns = 3.0 * state.thumbnail_size + 2.0 * crate::panels::GAP.x + 30.0;
-            let mut undock = false;
-            egui::Panel::left("photos_panel").resizable(true).default_size(three_columns).min_size(150.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    dock::heading(ui, Panel::Library);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        undock = ui
-                            .small_button("Undock")
-                            .on_hover_text("Show the photo list in a window of its own, which can go on another monitor.")
-                            .clicked();
-                    });
-                });
-                dock::show_panel(Panel::Library, ui, state);
-            });
-            if undock {
-                self.photos_undocked = true;
-            }
+        // The strip of flyout tabs down the left (Photos while docked; Info,
+        // Camera and Log; Histogram), drawn first so it takes the left edge.
+        let flyouts = self.flyouts.show(ui, &mut self.state, !self.photos_undocked);
+        if flyouts.undock {
+            self.photos_undocked = true;
         }
-
-        egui::Panel::left("strip").resizable(true).default_size(250.0).size_range(190.0..=420.0).show(ui, |ui| {
-            // Three sections, top to bottom, each given a fixed share of
-            // the strip's height and scrolling within it: Info; Camera with
-            // Camera Slots; Log.
-            let total = ui.available_height() - 2.0 * SECTION_GAP;
-            let width = ui.available_width();
-            let section = |ui: &mut egui::Ui, share: f32, add: &mut dyn FnMut(&mut egui::Ui)| {
-                let height = (total * share).max(40.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_min_height(height);
-                    ui.set_max_height(height);
-                    add(ui);
-                });
-            };
-            section(ui, 0.30, &mut |ui| {
-                dock::heading(ui, Panel::Info);
-                dock::show_panel(Panel::Info, ui, state);
-            });
-            ui.separator();
-            section(ui, 0.50, &mut |ui| {
-                egui::ScrollArea::vertical().id_salt("settings_scroll").id_salt("camera_scroll").auto_shrink(false).show(ui, |ui| {
-                    dock::heading(ui, Panel::Camera);
-                    dock::show_panel(Panel::Camera, ui, state);
-                    ui.add_space(6.0);
-                    ui.separator();
-                    dock::heading(ui, Panel::CameraSlots);
-                    dock::show_panel(Panel::CameraSlots, ui, state);
-                });
-            });
-            ui.separator();
-            section(ui, 0.20, &mut |ui| {
-                dock::heading(ui, Panel::Log);
-                dock::show_panel(Panel::Log, ui, state);
-            });
-        });
+        let state = &mut self.state;
 
         egui::Panel::right("editor_panel").resizable(true).default_size(340.0).size_range(280.0..=560.0).show(ui, |ui| {
             dock::heading(ui, Panel::Editor);
@@ -1331,6 +1293,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.state.collect_dialog_answers();
+        self.state.photo_double_clicked = false;
         self.handle_events(&ctx);
         self.keyboard(&ctx);
         self.dropped_files(&ctx);
@@ -1388,5 +1351,3 @@ fn rough_time(recipes: usize) -> String {
 /// The size the Photos panel's own window opens at the first time.
 const PHOTOS_WINDOW: (f32, f32) = (460.0, 900.0);
 
-/// Height taken by the line between two sections of the strip.
-const SECTION_GAP: f32 = 8.0;
