@@ -55,13 +55,48 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     header(ui, state, &mut action);
     ui.separator();
 
+    // One column when it fits the height; two side by side when it does not
+    // (small screens, or a monochrome recipe with two colour pads), so every
+    // control stays in view without scrolling. The scroll area is only a
+    // last resort for a window too small even for two columns.
+    let tall = egui::Id::unique("editor_content_height");
+    let needed: f32 = ui.data(|d| d.get_temp(tall)).unwrap_or(0.0);
+    let room = ui.available_height();
+    // Laid out as the panel was sized for this frame; the new choice takes
+    // effect next frame, together with the panel's new width.
+    let two = state.editor.two_columns;
+    state.editor.two_columns = if two { needed > room * 0.98 } else { needed > room };
     egui::ScrollArea::vertical().id_salt("editor_scroll").auto_shrink(false).show(ui, |ui| {
-        changed = controls(ui, &mut state.editor.settings);
-        border_controls(ui, &mut state.border);
-        if let Some(text) = &state.editor.message {
-            ui.add_space(4.0);
-            hint(ui, text);
+        let settings = &mut state.editor.settings;
+        let border = &mut state.border;
+        let message = state.editor.message.clone();
+        let mut heights = (0.0, 0.0);
+        if two {
+            ui.columns(2, |columns| {
+                let top = columns[0].cursor().top();
+                changed |= controls_first(&mut columns[0], settings);
+                heights.0 = columns[0].cursor().top() - top;
+                changed |= controls_second(&mut columns[1], settings);
+                border_controls(&mut columns[1], border);
+                if let Some(text) = &message {
+                    hint(&mut columns[1], text);
+                }
+                heights.1 = columns[1].cursor().top() - top;
+            });
+        } else {
+            let top = ui.cursor().top();
+            changed |= controls_first(ui, settings);
+            heights.0 = ui.cursor().top() - top;
+            changed |= controls_second(ui, settings);
+            border_controls(ui, border);
+            if let Some(text) = &message {
+                ui.add_space(4.0);
+                hint(ui, text);
+            }
+            heights.1 = ui.cursor().top() - top - heights.0;
         }
+        // The height one column would need, for the next frame's choice.
+        ui.data_mut(|d| d.insert_temp(tall, heights.0 + heights.1));
     });
 
     if changed {
@@ -235,14 +270,20 @@ fn pad_row(
     }
     if on {
         let (mut x, mut y) = (across.unwrap_or(0) / scale, up.unwrap_or(0) / scale);
-        ui.vertical(|ui| {
-            changed |= pad::show(ui, &mut x, &mut y, range, corners, 132.0);
-            ui.horizontal(|ui| {
+        // The pad, with its two values beside it rather than below, to save height.
+        // Top-aligned, so the row grows downwards to the pad's height.
+        ui.horizontal_top(|ui| {
+            changed |= pad::show(ui, &mut x, &mut y, range, corners, 100.0);
+            ui.vertical(|ui| {
                 let signed = |v: f64, _: std::ops::RangeInclusive<usize>| if v == 0.0 { "0".to_string() } else { format!("{v:+.0}") };
-                ui.label(names.0);
-                changed |= ui.add(egui::DragValue::new(&mut x).range(-range..=range).speed(0.1).custom_formatter(signed)).changed();
-                ui.label(names.1);
-                changed |= ui.add(egui::DragValue::new(&mut y).range(-range..=range).speed(0.1).custom_formatter(signed)).changed();
+                ui.horizontal(|ui| {
+                    ui.label(names.0);
+                    changed |= ui.add(egui::DragValue::new(&mut x).range(-range..=range).speed(0.1).custom_formatter(signed)).changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label(names.1);
+                    changed |= ui.add(egui::DragValue::new(&mut y).range(-range..=range).speed(0.1).custom_formatter(signed)).changed();
+                });
             });
         });
         *across = Some(x * scale);
@@ -311,8 +352,9 @@ fn grid<R>(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Grid::new(id).num_columns(2).spacing([10.0, 5.0]).min_col_width(118.0).show(ui, body).inner
 }
 
-/// All the controls. Returns true if any setting changed.
-fn controls(ui: &mut Ui, s: &mut Settings) -> bool {
+/// The first half of the controls: Look, White balance, Tone. Returns true
+/// if any setting changed.
+fn controls_first(ui: &mut Ui, s: &mut Settings) -> bool {
     let mut changed = false;
 
     section(ui, "Look");
@@ -401,6 +443,12 @@ fn controls(ui: &mut Ui, s: &mut Settings) -> bool {
         c
     });
 
+    changed
+}
+
+/// The second half: Colour and detail.
+fn controls_second(ui: &mut Ui, s: &mut Settings) -> bool {
+    let mut changed = false;
     let mono = s.film_simulation.map(is_monochrome).unwrap_or(false);
     section(ui, "Colour and detail");
     changed |= grid(ui, "editor_detail", |ui| {

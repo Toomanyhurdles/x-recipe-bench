@@ -101,6 +101,9 @@ pub const ORIGINAL: &str = "Original";
 /// The recipe being adjusted in the Editor panel.
 #[derive(Default)]
 pub struct EditorState {
+    /// The Editor is laid out in two columns because one did not fit the
+    /// window's height (the app widens the panel for it).
+    pub two_columns: bool,
     /// The settings as currently shown on the sliders.
     pub settings: Settings,
     /// The settings as last loaded from or saved to the recipe file.
@@ -225,6 +228,12 @@ pub struct AppState {
 
     pub camera: CameraStatus,
     pub log: Vec<String>,
+    /// A problem was logged since the Log was last looked at.
+    pub unseen_problem: bool,
+    /// How quickly the flyouts open and close.
+    pub flyout_timing: crate::flyouts::Timing,
+    /// How big the interface is drawn.
+    pub scale: crate::scale::Scale,
 
     pub thumbnail_size: f32,
     pub develop_on_select: bool,
@@ -289,7 +298,12 @@ pub enum Asked {
 
 impl AppState {
     pub fn log(&mut self, line: impl Into<String>) {
-        self.log.push(line.into());
+        let line = line.into();
+        if is_problem(&line) {
+            // Marked on the Info · Camera · Log tab until that flyout is opened.
+            self.unseen_problem = true;
+        }
+        self.log.push(line);
         if self.log.len() > 2000 {
             self.log.drain(..500);
         }
@@ -928,4 +942,10 @@ impl AppState {
             });
         }
     }
+}
+
+/// Whether a Log line reports something that went wrong.
+fn is_problem(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    lower.starts_with("could not") || lower.starts_with("error") || lower.contains(" failed") || lower.contains("refused")
 }

@@ -87,6 +87,24 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
+/// The number of a custom slot that already holds the recipe on the
+/// highlighted copy, if any (shown as a mark on the Camera Slots tab).
+pub fn slot_holding_active(state: &AppState) -> Option<u16> {
+    let job = state.active_job()?;
+    let slots = state.slots.list.as_ref()?;
+    slots.iter().find(|info| holds(&job.settings, info)).map(|info| info.read.number)
+}
+
+/// Whether the slot already holds these settings: uploading them would change nothing.
+fn holds(settings: &xrp_recipes::Settings, info: &SlotInfo) -> bool {
+    let plan = slot::plan(settings, &info.read);
+    !plan.stored.is_empty()
+        && plan.writes.iter().all(|(code, wanted)| {
+            let outcome = WriteOutcome { prop: *code, wanted: *wanted, response: 0x2001, read_back: info.read.get(*code) };
+            slot::took(&outcome)
+        })
+}
+
 /// The library recipe whose settings this slot already holds, if any: one
 /// that uploading would change nothing for. Backups are not considered.
 fn matching_recipe(info: &SlotInfo, library: &Library) -> Option<String> {
@@ -94,15 +112,7 @@ fn matching_recipe(info: &SlotInfo, library: &Library) -> Option<String> {
         .recipes
         .iter()
         .filter(|entry| !library.is_in(BACKUP_CATEGORY, &entry.file_name))
-        .find(|entry| {
-            let plan = slot::plan(&entry.settings, &info.read);
-            !plan.stored.is_empty()
-                && plan.writes.iter().all(|(code, wanted)| {
-                    let outcome =
-                        WriteOutcome { prop: *code, wanted: *wanted, response: 0x2001, read_back: info.read.get(*code) };
-                    slot::took(&outcome)
-                })
-        })
+        .find(|entry| holds(&entry.settings, info))
         .map(|entry| entry.display_name())
 }
 

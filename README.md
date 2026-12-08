@@ -89,13 +89,20 @@ One fixed screen, left to right:
 
 | Panel | What it is for |
 |---|---|
-| **Flyout strip** | A thin strip down the left edge with one tab per flyout. Rest the mouse on a tab and its flyout opens over the screen; move away and it closes after a moment (half a second for Photos, a couple of seconds for the others). Clicking a tab opens or closes it at once; Esc closes it. |
-| **Photos** (flyout) | Thumbnails of the open folder, with stars, filters and sorting, over the whole window. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
-| **Info · Camera · Log** (flyout) | The selected photo's details, the camera connection, the camera's custom slots, and a record of what happened. |
-| **Histogram** (flyout) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
+| **TMB (thin menu bar)** | Tabs down the left edge, bunched at the top like browser tabs on their side. Rest the mouse on a tab and its flyout opens over the screen; move away and it closes after a moment. Click a tab, or press F1–F4, to open or close one at once; Esc closes it. **Pin** keeps a flyout open beside the bar and moves the preview aside. The tabs carry marks: the camera connection's colour and a red dot for new problems (Info · Camera · Log), and a green dot when a camera slot already holds the highlighted copy's recipe (Camera Slots). Timings can be changed in Settings. |
+| **Photos** (F1) | Thumbnails of the open folder, with stars, filters and sorting, over the whole window. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
+| **Info · Camera · Log** (F2) | The selected photo's details, the camera connection, and a record of what happened. |
+| **Camera Slots** (F3) | The camera's custom slots C1–C7: read, upload a recipe, restore backups. |
+| **Histogram** (F4) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
 | **Preview** | The selected photo as the camera develops it: 1, 2 or 4 copies side by side, each with its own recipe. |
 | **Recipes** | The recipe list. The card for the recipe under the mouse opens to its left. |
-| **Editor** | Every setting of the current recipe, plus the border. |
+| **Editor** | Every setting of the current recipe, plus the border. Switches to two columns when one does not fit the window's height. |
+
+The interface sizes itself to the monitor's resolution, so the layout looks
+the same on every monitor; Settings → Size on screen, or Ctrl + / Ctrl − /
+Ctrl 0, makes it bigger or smaller. It is designed to show every control
+without scrolling down to a 1366 × 768 screen; only lists scroll. Toolbar
+buttons that do not fit go into a "»" menu.
 
 The app always opens maximised in this arrangement.
 

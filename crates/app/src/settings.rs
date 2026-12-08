@@ -47,6 +47,10 @@ pub struct Settings {
     /// Let the desktop draw the title bar instead of the app (takes effect
     /// at the next start).
     pub system_title_bar: bool,
+    /// How quickly the flyouts on the thin bar open and close.
+    pub flyout_timing: crate::flyouts::Timing,
+    /// How big the interface is drawn.
+    pub scale: crate::scale::Scale,
 }
 
 impl Default for Settings {
@@ -71,6 +75,8 @@ impl Default for Settings {
             appearance: Appearance::UltraModern,
             dark_mode: true,
             system_title_bar: false,
+            flyout_timing: Default::default(),
+            scale: Default::default(),
         }
     }
 }

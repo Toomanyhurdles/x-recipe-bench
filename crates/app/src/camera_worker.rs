@@ -42,6 +42,10 @@ pub enum CameraCommand {
     Disconnect,
     /// Stop the desktop's camera service, then connect.
     FreeFromDesktopService,
+    /// Connect when the app opens: like `Connect`, but if the desktop's
+    /// automatic camera service (gvfs) holds the camera, free it at once
+    /// rather than waiting for the "Free the camera and connect" button.
+    ConnectAtStartup,
     /// Develop a reduced-size preview for one of the copies in the Preview
     /// panel (`slot`). `recipe: None` means the original look.
     Preview { slot: usize, raf: PathBuf, recipe: Option<RecipeJob> },
@@ -159,7 +163,22 @@ impl Worker {
             let next = queue.iter().position(|c| !matches!(c, CameraCommand::Sample { .. })).unwrap_or(0);
             let Some(command) = queue.remove(next) else { continue };
             match command {
-                CameraCommand::Connect => self.connect(),
+                CameraCommand::Connect => {
+                    self.connect();
+                }
+                CameraCommand::ConnectAtStartup => {
+                    if let CameraStatus::Busy { holder: Some(holder) } = self.connect() {
+                        if busy::is_desktop_service(&holder) {
+                            self.events.log("The desktop's camera service had the camera; freeing it.");
+                            match busy::release_from_desktop_service() {
+                                Ok(()) => self.events.log("Stopped the desktop camera service until next login."),
+                                Err(e) => self.events.log(e),
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(800));
+                            self.connect();
+                        }
+                    }
+                }
                 CameraCommand::Disconnect => self.disconnect(),
                 CameraCommand::FreeFromDesktopService => {
                     match busy::release_from_desktop_service() {
@@ -245,9 +264,10 @@ impl Worker {
         self.disconnect();
     }
 
-    fn connect(&mut self) {
+    /// Connects, reports how that went, and returns the same status.
+    fn connect(&mut self) -> CameraStatus {
         if self.camera.is_some() {
-            return;
+            return CameraStatus::Connecting;
         }
         self.loaded = None;
         self.events.send(AppEvent::Camera(CameraStatus::Connecting));
@@ -278,7 +298,8 @@ impl Worker {
                 CameraStatus::Failed(e.to_string())
             }
         };
-        self.events.send(AppEvent::Camera(status));
+        self.events.send(AppEvent::Camera(status.clone()));
+        status
     }
 
     fn disconnect(&mut self) {

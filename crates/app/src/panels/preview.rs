@@ -116,99 +116,141 @@ fn arrange(area: Rect, copies: usize, photo: Vec2) -> Vec<Rect> {
     }
 }
 
+/// The toolbar above the photos. Its groups of buttons stay on one line;
+/// those that do not fit go into a "»" menu at its end (craft-ui's
+/// `fit_toolbar` decides which), so no button is ever out of reach.
 fn header(ui: &mut Ui, state: &mut AppState) {
     let Some(key) = state.current_key() else { return };
-    let name = key.raf.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let developed = state.developed_for(&key).is_some();
-    let developing = state.developing.contains(&key);
+    const GROUPS: usize = 5;
+    const SPACING: f32 = 12.0;
+    const OVERFLOW_WIDTH: f32 = 34.0;
+    // Each group's width as last drawn (a guess until then).
+    let widths_id = egui::Id::unique("toolbar_group_widths");
+    let mut widths: [f32; GROUPS] = ui.data(|d| d.get_temp(widths_id)).unwrap_or([150.0; GROUPS]);
 
-    // Wraps onto a second line when the panel is narrow.
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
+        let name = key.raf.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         ui.strong(&name);
-        ui.separator();
-
-        ui.label("Copies");
-        for count in [1usize, 2, 4] {
-            let label = count.to_string();
-            let hover = match count {
-                1 => "Show the photo once.",
-                2 => "Show two copies, each with its own recipe.",
-                _ => "Show four copies, each with its own recipe.",
-            };
-            if ui.selectable_label(state.copies == count, label).on_hover_text(hover).clicked() {
-                state.set_copies(count);
-            }
-        }
-        ui.separator();
-
-        let ready = state.camera.ready();
-        if !developed && !developing {
-            let develop = ui.add_enabled(ready, egui::Button::new("Develop"));
-            if develop.on_disabled_hover_text("Connect the camera to develop.").clicked() {
-                state.request_preview();
-            }
-        }
-        if ui.button("⟲").on_hover_text("Turn a quarter turn to the left").clicked() {
-            state.turn_selected(|o| o.rotated_ccw());
-        }
-        if ui.button("⟳").on_hover_text("Turn a quarter turn to the right").clicked() {
-            state.turn_selected(|o| o.rotated_cw());
-        }
-        if ui.button("↔").on_hover_text("Flip left to right").clicked() {
-            state.turn_selected(|o| o.flipped_horizontally());
-        }
-        if ui.button("↕").on_hover_text("Flip top to bottom").clicked() {
-            state.turn_selected(|o| o.flipped_vertically());
-        }
-        let export_hint = if state.copies > 1 {
-            "Export the highlighted copy at full size."
-        } else {
-            "Export the photo at full size."
+        let available = (ui.available_width() - 8.0).max(0.0);
+        let fit = craft_ui::layout::fit_toolbar(&widths, available, SPACING, OVERFLOW_WIDTH);
+        let (shown, overflow): (Vec<usize>, Vec<usize>) = match &fit {
+            Some(fit) => (fit.shown.iter().map(|(i, _)| *i).collect(), fit.overflow.clone()),
+            // Not even room for the "»" button: everything goes in the menu.
+            None => (Vec::new(), (0..GROUPS).collect()),
         };
-        let export = ui.add_enabled(ready, egui::Button::new("Export JPEG…"));
-        if export.on_hover_text(export_hint).on_disabled_hover_text("Connect the camera to export.").clicked() {
-            state.export_selected();
+        for index in shown {
+            ui.separator();
+            let start = ui.cursor().left();
+            ui.scope(|ui| toolbar_group(ui, state, &key, index));
+            widths[index] = (ui.cursor().left() - start - ui.spacing().item_spacing.x).max(1.0);
         }
-        let cropped = state.crop_of(&key.raf).is_some();
-        if ui
-            .button(if cropped { "Crop ✔" } else { "Crop" })
-            .on_hover_text("Crop and straighten. The RAF is not changed; previews and exports are cut to the frame.")
-            .clicked()
-        {
-            state.crop_edit = Some(super::crop::CropEdit::start(key.raf.clone(), state.crop_of(&key.raf)));
-            state.zoom = 1.0;
-            state.pan = Vec2::ZERO;
-        }
-        ui.separator();
-        if let Some(stars) = super::crop::stars_row(ui, state.stars_of(&key.raf)) {
-            state.set_stars(&key.raf, stars);
-        }
-        ui.separator();
-        if ui
-            .add_enabled(state.zoom > 1.0, egui::Button::new("Fit"))
-            .on_hover_text("Show the whole photo. Double-clicking the photo does the same.")
-            .clicked()
-        {
-            state.zoom = 1.0;
-            state.pan = Vec2::ZERO;
-        }
-        if ui
-            .button("1:1")
-            .on_hover_text("One pixel of the preview per screen pixel. Scroll over the photo to zoom, drag to move around.")
-            .clicked()
-        {
-            if let Some(fit) = state.fit_scale {
-                state.zoom = (1.0 / (fit * ui.ctx().pixels_per_point())).clamp(1.0, 16.0);
-            }
-        }
-        if state.zoom > 1.0 {
-            ui.label(egui::RichText::new(format!("×{:.1}", state.zoom)).weak());
-        }
-        if state.exporting > 0 {
-            ui.spinner();
-            ui.label("Exporting…");
+        if !overflow.is_empty() {
+            ui.separator();
+            ui.menu_button("»", |ui| {
+                for index in &overflow {
+                    ui.horizontal(|ui| toolbar_group(ui, state, &key, *index));
+                }
+            })
+            .response
+            .on_hover_text("More buttons that do not fit on this line.");
         }
     });
+    ui.data_mut(|d| d.insert_temp(widths_id, widths));
+}
+
+/// One group of toolbar buttons.
+fn toolbar_group(ui: &mut Ui, state: &mut AppState, key: &crate::events::PreviewKey, index: usize) {
+    let developed = state.developed_for(key).is_some();
+    let developing = state.developing.contains(key);
+    let ready = state.camera.ready();
+    match index {
+        0 => {
+            ui.label("Copies");
+            for count in [1usize, 2, 4] {
+                let label = count.to_string();
+                let hover = match count {
+                    1 => "Show the photo once.",
+                    2 => "Show two copies, each with its own recipe.",
+                    _ => "Show four copies, each with its own recipe.",
+                };
+                if ui.selectable_label(state.copies == count, label).on_hover_text(hover).clicked() {
+                    state.set_copies(count);
+                }
+            }
+        }
+        1 => {
+            if !developed && !developing {
+                let develop = ui.add_enabled(ready, egui::Button::new("Develop"));
+                if develop.on_disabled_hover_text("Connect the camera to develop.").clicked() {
+                    state.request_preview();
+                }
+            }
+            if ui.button("⟲").on_hover_text("Turn a quarter turn to the left").clicked() {
+                state.turn_selected(|o| o.rotated_ccw());
+            }
+            if ui.button("⟳").on_hover_text("Turn a quarter turn to the right").clicked() {
+                state.turn_selected(|o| o.rotated_cw());
+            }
+            if ui.button("↔").on_hover_text("Flip left to right").clicked() {
+                state.turn_selected(|o| o.flipped_horizontally());
+            }
+            if ui.button("↕").on_hover_text("Flip top to bottom").clicked() {
+                state.turn_selected(|o| o.flipped_vertically());
+            }
+        }
+        2 => {
+            let export_hint = if state.copies > 1 {
+                "Export the highlighted copy at full size."
+            } else {
+                "Export the photo at full size."
+            };
+            let export = ui.add_enabled(ready, egui::Button::new("Export JPEG…"));
+            if export.on_hover_text(export_hint).on_disabled_hover_text("Connect the camera to export.").clicked() {
+                state.export_selected();
+            }
+            let cropped = state.crop_of(&key.raf).is_some();
+            if ui
+                .button(if cropped { "Crop ✔" } else { "Crop" })
+                .on_hover_text("Crop and straighten. The RAF is not changed; previews and exports are cut to the frame.")
+                .clicked()
+            {
+                state.crop_edit = Some(super::crop::CropEdit::start(key.raf.clone(), state.crop_of(&key.raf)));
+                state.zoom = 1.0;
+                state.pan = Vec2::ZERO;
+            }
+        }
+        3 => {
+            if let Some(stars) = super::crop::stars_row(ui, state.stars_of(&key.raf)) {
+                state.set_stars(&key.raf, stars);
+            }
+        }
+        _ => {
+            if ui
+                .add_enabled(state.zoom > 1.0, egui::Button::new("Fit"))
+                .on_hover_text("Show the whole photo. Double-clicking the photo does the same.")
+                .clicked()
+            {
+                state.zoom = 1.0;
+                state.pan = Vec2::ZERO;
+            }
+            if ui
+                .button("1:1")
+                .on_hover_text("One pixel of the preview per screen pixel. Scroll over the photo to zoom, drag to move around.")
+                .clicked()
+            {
+                if let Some(fit) = state.fit_scale {
+                    state.zoom = (1.0 / (fit * ui.ctx().pixels_per_point())).clamp(1.0, 16.0);
+                }
+            }
+            if state.zoom > 1.0 {
+                ui.label(egui::RichText::new(format!("×{:.1}", state.zoom)).weak());
+            }
+            if state.exporting > 0 {
+                ui.spinner();
+                ui.label("Exporting…");
+            }
+        }
+    }
 }
 
 /// Draws one copy of the photo in `cell`, with its label, and reports what

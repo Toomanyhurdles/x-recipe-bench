@@ -70,6 +70,8 @@ impl App {
         // craft-ui's font stack: egui's faces first, then the fonts installed
         // on the computer for any character they lack (arrows, stars, other scripts).
         craft_ui::fonts::UiFonts::new(&craft_ui::fonts::I18nScripts).install(&cc.egui_ctx);
+        // Ctrl + / Ctrl − / Ctrl 0 change the size setting instead (see `keyboard`).
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         crate::theme::apply(&cc.egui_ctx, settings.appearance, settings.dark_mode);
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = EventSender::new(tx, cc.egui_ctx.clone());
@@ -130,6 +132,9 @@ impl App {
             },
             snap_windows: settings.snap_windows,
             snap_distance: settings.snap_distance,
+            unseen_problem: false,
+            flyout_timing: settings.flyout_timing,
+            scale: settings.scale,
             appearance: settings.appearance,
             dark_mode: settings.dark_mode,
             settings_open: false,
@@ -181,7 +186,9 @@ impl App {
             }
         }
         if state.connect_on_start {
-            state.send_camera(CameraCommand::Connect);
+            // At startup the desktop's camera service is pushed aside if it
+            // has the camera (later connections ask first).
+            state.send_camera(CameraCommand::ConnectAtStartup);
         }
 
         App {
@@ -488,7 +495,14 @@ impl App {
         }
         let state = &mut self.state;
 
-        egui::Panel::right("editor_panel").resizable(true).default_size(340.0).size_range(280.0..=560.0).show(ui, |ui| {
+        // Twice as wide when the Editor needs two columns to fit the height
+        // (each column is about 410 wide at its narrowest).
+        let editor = if state.editor.two_columns {
+            egui::Panel::right("editor_panel_wide").resizable(false).exact_size(840.0)
+        } else {
+            egui::Panel::right("editor_panel").resizable(true).default_size(340.0).size_range(280.0..=560.0)
+        };
+        editor.show(ui, |ui| {
             dock::heading(ui, Panel::Editor);
             dock::show_panel(Panel::Editor, ui, state);
         });
@@ -987,6 +1001,47 @@ impl App {
                 ui.add_space(8.0);
                 ui.separator();
 
+                ui.label(egui::RichText::new("Size on screen").strong());
+                ui.checkbox(&mut state.scale.auto, "Size the interface to the monitor's resolution")
+                    .on_hover_text("The layout looks the same on every monitor: bigger on a sharper one, a little smaller on a small laptop screen. Off: follow the system's display scaling.");
+                ui.horizontal(|ui| {
+                    ui.label("Size");
+                    // While the slider is dragged the value is kept aside and
+                    // applied when it is let go, so it does not move under the mouse.
+                    let held = egui::Id::unique("size_slider_value");
+                    let mut percent = ui.data(|d| d.get_temp::<f32>(held)).unwrap_or((state.scale.size * 100.0).round());
+                    let range = crate::scale::SIZES;
+                    let slider = ui
+                        .add(egui::Slider::new(&mut percent, range.start() * 100.0..=range.end() * 100.0).step_by(5.0).suffix(" %"))
+                        .on_hover_text("Everything bigger or smaller. Also Ctrl + and Ctrl −; Ctrl 0 goes back to 100 %.");
+                    if slider.dragged() {
+                        ui.data_mut(|d| d.insert_temp(held, percent));
+                    } else {
+                        ui.data_mut(|d| d.remove::<f32>(held));
+                        if slider.changed() || slider.drag_stopped() {
+                            state.scale.size = percent / 100.0;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.separator();
+
+                ui.label(egui::RichText::new("Thin menu bar").strong());
+                let timing = &mut state.flyout_timing;
+                egui::Grid::new("tmb_timing").num_columns(2).show(ui, |ui| {
+                    ui.label("Open after resting on a tab");
+                    ui.add(egui::Slider::new(&mut timing.open_after, 0.0..=1.5).step_by(0.05).suffix(" s"));
+                    ui.end_row();
+                    ui.label("Close Photos after leaving");
+                    ui.add(egui::Slider::new(&mut timing.photos_close_after, 0.0..=5.0).step_by(0.1).suffix(" s"));
+                    ui.end_row();
+                    ui.label("Close the others after leaving");
+                    ui.add(egui::Slider::new(&mut timing.close_after, 0.0..=10.0).step_by(0.1).suffix(" s"));
+                    ui.end_row();
+                });
+                ui.add_space(8.0);
+                ui.separator();
+
                 ui.label(egui::RichText::new("Behaviour").strong());
                 ui.checkbox(&mut state.connect_on_start, "Connect to the camera when the app starts");
                 ui.checkbox(&mut state.develop_on_select, "Develop a photo as soon as it is selected");
@@ -1161,6 +1216,25 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // Ctrl + and Ctrl − make the whole interface bigger or smaller; Ctrl 0 resets.
+        let (bigger, smaller, reset) = ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            (
+                ctrl && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)),
+                ctrl && i.key_pressed(egui::Key::Minus),
+                ctrl && i.key_pressed(egui::Key::Num0),
+            )
+        });
+        if bigger {
+            self.state.scale.bigger();
+        }
+        if smaller {
+            self.state.scale.smaller();
+        }
+        if reset {
+            self.state.scale.size = 1.0;
+            return;
+        }
         // Arrow keys move through the library unless something is being typed.
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -1285,6 +1359,8 @@ impl App {
             appearance: self.state.appearance,
             dark_mode: self.state.dark_mode,
             system_title_bar: self.system_title_bar,
+            flyout_timing: self.state.flyout_timing,
+            scale: self.state.scale,
         }
     }
 }
@@ -1296,6 +1372,7 @@ impl eframe::App for App {
         self.state.photo_double_clicked = false;
         self.handle_events(&ctx);
         self.keyboard(&ctx);
+        self.state.scale.apply(&ctx);
         self.dropped_files(&ctx);
         self.auto_render(&ctx);
 

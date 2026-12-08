@@ -31,6 +31,7 @@ mod histogram;
 mod image_worker;
 mod jpeg;
 mod resize;
+mod scale;
 mod orientation;
 mod panels;
 mod paths;
