@@ -26,6 +26,10 @@ enum Action {
     RenderNow,
 }
 
+/// The narrowest window (in interface units) in which the Editor may use two
+/// columns: the bar, the recipe list, the wide Editor and a usable preview.
+const TWO_COLUMNS_NEED_WINDOW: f32 = 1450.0;
+
 pub fn show(ui: &mut Ui, state: &mut AppState) {
     let mut action = None;
     let mut changed = false;
@@ -65,7 +69,15 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     // Laid out as the panel was sized for this frame; the new choice takes
     // effect next frame, together with the panel's new width.
     let two = state.editor.two_columns;
-    state.editor.two_columns = if two { needed > room * 0.98 } else { needed > room };
+    // Two columns only while the window is wide enough for them and a
+    // usable preview; in a smaller window the Editor scrolls instead.
+    let wide_enough = ui.ctx().content_rect().width() >= TWO_COLUMNS_NEED_WINDOW;
+    let next = wide_enough && if two { needed > room * 0.98 } else { needed > room };
+    if next != two {
+        state.editor.two_columns = next;
+        // The panel changes width next frame: make sure there is one.
+        ui.ctx().request_repaint();
+    }
     egui::ScrollArea::vertical().id_salt("editor_scroll").auto_shrink(false).show(ui, |ui| {
         let settings = &mut state.editor.settings;
         let border = &mut state.border;
