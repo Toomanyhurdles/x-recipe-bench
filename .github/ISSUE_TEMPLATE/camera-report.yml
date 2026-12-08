@@ -1,0 +1,58 @@
+name: Camera report
+description: Tried X Recipe Bench with your camera? Tell us whether it worked, either way.
+title: "[Camera report] "
+labels: ["camera report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Reports that something **works** are just as useful as reports that it does not: they tell other people which cameras are safe to use.
+  - type: input
+    id: camera
+    attributes:
+      label: Camera model
+      placeholder: X-T4, X-T5, X-S10, X100V, ...
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Camera firmware version
+      placeholder: "2.12"
+  - type: dropdown
+    id: system
+    attributes:
+      label: Computer
+      options:
+        - Linux (AppImage)
+        - Windows (experimental .exe)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: X Recipe Bench version
+      description: Shown at the top of the Log (Info · Camera · Log tab).
+      placeholder: "0.22.1"
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      options:
+        - label: The camera connected
+        - label: Developing a photo (preview)
+        - label: Exporting a JPEG
+        - label: Reading the custom slots
+        - label: Uploading a recipe to a custom slot
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened
+      description: Anything that went wrong, looked wrong, or surprised you.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: In the app, open the Info · Camera · Log tab, press "Copy all", and paste here.
+      render: text

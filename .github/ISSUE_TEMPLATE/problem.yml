@@ -1,0 +1,20 @@
+name: Problem or suggestion
+description: Something does not work, or could work better.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what would you like?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Camera, computer and X Recipe Bench version
+      placeholder: X-T4 firmware 2.12, Linux Mint 22, X Recipe Bench 0.22.1
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (if relevant)
+      description: Info · Camera · Log tab → "Copy all" → paste here.
+      render: text

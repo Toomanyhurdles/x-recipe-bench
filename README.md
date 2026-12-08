@@ -13,23 +13,44 @@ FUJIFILM Corporation.
 
 Early, and tested narrowly. Read this before relying on it.
 
-- **Tested on:** one Fujifilm X-T4 (firmware 2.12), on Linux with X11.
-  Developing, exporting, and reading and writing the camera's custom slots
-  (C1–C7) have been confirmed on that camera.
-- **Other camera bodies:** untested. Slider ranges and film simulations are
-  the X-T4's.
-- **Windows:** experimental. The program compiles and its automated tests
-  pass on Windows, but nobody has yet run it on a real Windows computer with
-  a camera. See "Windows (experimental)" below. Testers are very welcome.
-- **Version 0.19:** moved onto the craft-libs shared libraries (see below).
-  The camera code is unchanged, but photo reading, JPEG handling, settings,
-  dialogs and the title bar are new underneath and have only been tried on a
-  test computer without a camera so far.
-- **macOS:** never built.
-- **Wayland:** untested. Remembering window positions and snapping windows
-  together need X11 in any case.
+### Cameras
+
+| Camera | Firmware | Computer | Develop & export | Custom slots | Reported by |
+|---|---|---|---|---|---|
+| X-T4 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | project owner |
+
+Other Fujifilm bodies that X RAW Studio supports may work too, but nobody has
+tried them yet; slider ranges and film simulations are currently the X-T4's.
+**If you try it with any camera, please
+[send a camera report](../../issues/new?template=camera-report.yml)**, whether
+it worked or not. That is the most useful help this project can get.
+
+### Everything else
+
+- **Windows:** experimental. It compiles and its automated tests pass, but
+  it has not been tried on a real Windows computer with a camera. See
+  "Windows (experimental)" below.
+- **Recent versions:** 0.19 moved the app onto the craft-libs shared
+  libraries; 0.20–0.22 brought the TMB flyouts, interface sizing and the
+  narrower Editor. The camera code is unchanged since it was confirmed on
+  the X-T4, but these newer screens have mostly been tried on test computers.
+- **macOS:** never built. **Wayland:** untested (window snapping needs X11).
 
 Software that talks to a camera over USB is used at your own risk.
+
+## Why use it
+
+- **Free and open source**, and it runs on **Linux**, where Fujifilm's
+  X RAW Studio does not.
+- **The camera's own processing**: photos are developed by the camera, so
+  they match its in-camera JPEGs exactly, film simulations included.
+- **Compare looks side by side**: up to four copies of a photo, each with a
+  different recipe.
+- **Recipe library**: one `.FP1` file per recipe, categories, descriptions,
+  import from X RAW Studio files, pasted text, or the look a photo was shot
+  with.
+- **Custom slots**: upload a recipe, with its name, to C1–C7 on the camera,
+  with an automatic backup of what was there.
 
 ## Download
 
