@@ -18,10 +18,12 @@ Early, and tested narrowly. Read this before relying on it.
 | Camera | Firmware | Computer | Develop & export | Custom slots | Reported by |
 |---|---|---|---|---|---|
 | X-T4 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | project owner |
+| X-M5 | not yet known | not yet known | Reported working | not yet known | community report |
 | X-M5 | 2.12 | Linux (X11) | Works | Read work and upload untested (C1–C7) | friimaind |
 
-Other Fujifilm bodies that X RAW Studio supports may work too, but nobody has
-tried them yet; slider ranges and film simulations are currently the X-T4's.
+Other Fujifilm bodies that X RAW Studio supports may work too. The app's
+slider ranges and film-simulation list are currently the X-T4's, so newer
+film simulations (for example on the X-M5) may not be offered yet.
 **If you try it with any camera, please
 [send a camera report](../../issues/new?template=camera-report.yml)**, whether
 it worked or not. That is the most useful help this project can get.
