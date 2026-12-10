@@ -58,8 +58,8 @@ project is run. Keep it current when something here changes.
 Developing and exporting; reading and uploading custom slots C1–C7 (kept after
 the camera is switched off); shutter-count range of a folder.
 
-Reported by a user (December 2026): works with an X-M5 (details still to
-collect: firmware, operating system, which features were tried).
+Reported by a user (December 2026): X-M5 on Linux (X11) – developing and
+exporting work, reading the custom slots works, uploading untested.
 
 ## Not yet confirmed on real hardware
 
