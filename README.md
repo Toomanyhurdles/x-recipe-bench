@@ -18,6 +18,7 @@ Early, and tested narrowly. Read this before relying on it.
 | Camera | Firmware | Computer | Develop & export | Custom slots | Reported by |
 |---|---|---|---|---|---|
 | X-T4 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | project owner |
+| X-M5 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | User |
 
 Other Fujifilm bodies that X RAW Studio supports may work too, but nobody has
 tried them yet; slider ranges and film simulations are currently the X-T4's.
