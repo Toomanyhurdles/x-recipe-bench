@@ -6,12 +6,17 @@
 # (flatpak-cargo-generator.py is in github.com/flatpak/flatpak-builder-tools.)
 # Then:
 #   flatpak-builder --user --install --force-clean build io.github.Toomanyhurdles.XRecipeBench.yml
+# This file builds the released version (the v0.23.0 tag), as Flathub does.
+# To build the copy of the source on your own computer instead, use
+# local.yml in this folder.
 #
 # Notes on the permissions:
 # - device=all: talking to the camera over USB.
 # - filesystem=home: opening photo folders and writing the XMP sidecars
 #   next to the photos, the Recipes folder (Documents/X Recipe Bench/Recipes
 #   inside a Flatpak) and exports.
+# - /media and /run/media: finding memory cards for Tools → Import from
+#   memory card.
 # - share=network: only for Tools → Recipe from a link.
 # - Inside a Flatpak the app cannot stop the desktop's camera service
 #   (gvfs); if it holds the camera, close the file manager's camera window.
@@ -29,6 +34,8 @@ finish-args:
   - --device=all
   - --device=dri
   - --filesystem=home
+  - --filesystem=/media
+  - --filesystem=/run/media
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:

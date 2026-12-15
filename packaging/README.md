@@ -3,8 +3,30 @@
 - `appimage/`: the AppImage every release ships (`build.sh`).
 - `linux/`: the udev rule that lets ordinary users talk to Fujifilm cameras.
 - `flatpak/`: a Flatpak manifest, desktop file and AppStream description,
-  ready for a Flathub submission. Generate `cargo-sources.json` first (see
-  the manifest's top comment). Not yet built or tested.
+  ready for a Flathub submission, and `local.yml` for building the source
+  in this checkout. Generate `cargo-sources.json` first (see the
+  manifest's top comment). Not yet built or tested.
+
+## Building a Flatpak on Linux Mint or Ubuntu
+
+```
+sudo apt install flatpak-builder git python3-aiohttp python3-tomlkit
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08 org.freedesktop.Sdk.Extension.rust-stable//24.08
+git clone https://github.com/Toomanyhurdles/x-recipe-bench.git
+cd x-recipe-bench/packaging/flatpak
+wget https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
+python3 flatpak-cargo-generator.py ../../Cargo.lock -o cargo-sources.json
+flatpak-builder --user --install --force-clean build local.yml
+flatpak run io.github.Toomanyhurdles.XRecipeBench
+```
+
+To make one file to share: `flatpak build-bundle ~/.local/share/flatpak/repo X-Recipe-Bench.flatpak io.github.Toomanyhurdles.XRecipeBench`
+(installed with `flatpak install --user X-Recipe-Bench.flatpak`).
+
+Inside a Flatpak, the Recipes folder is `Documents/X Recipe Bench/Recipes`
+and the settings are in `~/.var/app/io.github.Toomanyhurdles.XRecipeBench/`,
+and the "Free the camera" button cannot stop the desktop's camera service.
 - `aur/`: a PKGBUILD for the Arch User Repository, building from the
   release tag. Not yet tested on Arch.
 
