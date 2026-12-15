@@ -21,7 +21,7 @@ FUJIFILM Corporation.
 **[Community: r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/)** ·
 **[Warranty note](#your-cameras-warranty)**
 
-Latest version: **0.23.0** (December 2026). Linux AppImage; Flatpak and Arch
+Latest version: **0.23.1** (December 2026). Linux AppImage; Flatpak and Arch
 (AUR) packages are being prepared; Windows is experimental.
 
 ## Status

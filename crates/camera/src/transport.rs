@@ -112,7 +112,8 @@ impl UsbTransport {
             let _ = handle.set_auto_detach_kernel_driver(true);
             handle.claim_interface(interface).map_err(|e| match e {
                 rusb::Error::Busy => Error::Busy {
-                    holder: busy::who_holds(dev.bus_number(), dev.address()),
+                    holder: busy::who_holds(dev.bus_number(), dev.address())
+                        .or_else(|| busy::in_flatpak().then(|| busy::PROBABLY_DESKTOP_SERVICE.to_string())),
                 },
                 e => Error::Other(format!("Could not take control of the camera: {e}")),
             })?;

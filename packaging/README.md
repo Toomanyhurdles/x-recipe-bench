@@ -25,8 +25,9 @@ To make one file to share: `flatpak build-bundle ~/.local/share/flatpak/repo X-R
 (installed with `flatpak install --user X-Recipe-Bench.flatpak`).
 
 Inside a Flatpak, the Recipes folder is `Documents/X Recipe Bench/Recipes`
-and the settings are in `~/.var/app/io.github.Toomanyhurdles.XRecipeBench/`,
-and the "Free the camera" button cannot stop the desktop's camera service.
+and the settings are in `~/.var/app/io.github.Toomanyhurdles.XRecipeBench/`.
+The camera is found through udev (`/run/udev`), and the desktop's camera
+service is stopped through `flatpak-spawn --host`, as the AppImage does.
 - `aur/`: a PKGBUILD for the Arch User Repository, building from the
   release tag. Not yet tested on Arch.
 
@@ -44,4 +45,4 @@ the permissions; USB access (`--device=all`) is normal for camera apps.
 run `makepkg --printsrcinfo > .SRCINFO`, test with `makepkg -si`, then
 commit and push.
 
-Both build from the `v0.23.0` tag, so publish that release on GitHub first.
+Both build from the `v0.23.1` tag, so publish that release on GitHub first.

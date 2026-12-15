@@ -11,15 +11,20 @@
 # local.yml in this folder.
 #
 # Notes on the permissions:
-# - device=all: talking to the camera over USB.
+# - device=all and /run/udev: talking to the camera over USB. The SDK's
+#   libusb finds devices through udev, which needs /run/udev to see them
+#   (without it the app says "No camera found").
+# - talk-name=org.freedesktop.Flatpak: lets the app stop the desktop's
+#   camera service (gvfs) when it holds the camera, as the AppImage does,
+#   by running systemctl and pkill outside the sandbox (flatpak-spawn).
+#   Flathub reviewers may ask about it; without it, close the file
+#   manager's camera window when the camera is busy.
 # - filesystem=home: opening photo folders and writing the XMP sidecars
 #   next to the photos, the Recipes folder (Documents/X Recipe Bench/Recipes
 #   inside a Flatpak) and exports.
 # - /media and /run/media: finding memory cards for Tools → Import from
 #   memory card.
 # - share=network: only for Tools → Recipe from a link.
-# - Inside a Flatpak the app cannot stop the desktop's camera service
-#   (gvfs); if it holds the camera, close the file manager's camera window.
 app-id: io.github.Toomanyhurdles.XRecipeBench
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
@@ -32,6 +37,8 @@ finish-args:
   - --share=network
   - --socket=x11
   - --device=all
+  - --filesystem=/run/udev:ro
+  - --talk-name=org.freedesktop.Flatpak
   - --device=dri
   - --filesystem=home
   - --filesystem=/media
@@ -53,5 +60,5 @@ modules:
     sources:
       - type: git
         url: https://github.com/Toomanyhurdles/x-recipe-bench.git
-        tag: v0.23.0
+        tag: v0.23.1
       - cargo-sources.json

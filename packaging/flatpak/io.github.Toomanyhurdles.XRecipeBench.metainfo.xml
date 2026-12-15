@@ -52,6 +52,11 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.23.1" date="2026-12-15">
+      <description>
+        <p>The Flatpak finds the camera and frees it from the desktop's camera service.</p>
+      </description>
+    </release>
     <release version="0.23.0" date="2026-12-15">
       <description>
         <p>Tools menu (recipe cards, contact sheets, before/after, setting sweeps, blind A/B tests, recipe from an edit, LUT export, usage statistics, memory-card import, recipe from a link, slot sets); XMP sidecars, colour labels and marks; perspective correction; TIFF, HEIF and JPEG XL export; editable keyboard shortcuts.</p>
