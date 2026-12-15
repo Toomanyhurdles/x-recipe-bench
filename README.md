@@ -9,6 +9,15 @@ the result matches its in-camera JPEGs.
 An independent, unofficial project. It is not affiliated with or endorsed by
 FUJIFILM Corporation.
 
+**[Download](../../releases/latest)** ·
+**[Report your camera](../../issues/new?template=camera-report.yml)** ·
+**[Report a problem](../../issues/new?template=problem.yml)** ·
+**[Community: r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/)** ·
+**[Warranty note](#your-cameras-warranty)**
+
+Latest version: **0.23.0** (December 2026). Linux AppImage; Flatpak and Arch
+(AUR) packages are being prepared; Windows is experimental.
+
 ## Status
 
 Early, and tested narrowly. Read this before relying on it.
@@ -20,9 +29,11 @@ Early, and tested narrowly. Read this before relying on it.
 | X-T4 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | project owner |
 | X-M5 | not reported | Linux (X11) | Works | Read works; upload not yet tested | friimaind |
 
-Other Fujifilm bodies that X RAW Studio supports may work too. The app's
-slider ranges and film-simulation list are currently the X-T4's, so newer
-film simulations (for example on the X-M5) may not be offered yet.
+Other Fujifilm bodies that X RAW Studio supports may work too: every body
+from the X-Pro2 and X100F on can develop RAFs over USB. The app knows which
+features each body has (film simulations, Clarity, grain size, half-step
+tones, TIFF and HEIF output) and marks recipes that use something the
+connected camera lacks.
 **If you try it with any camera, please
 [send a camera report](../../issues/new?template=camera-report.yml)**, whether
 it worked or not. That is the most useful help this project can get.
@@ -81,15 +92,16 @@ once, the first time a camera is connected.
 
 ## Download
 
-Get the AppImage from the [Releases](../../releases) page, make it executable
-and run it:
+1. Go to the [latest release](../../releases/latest) and download
+   `X-Recipe-Bench-…-x86_64.AppImage`.
+2. Allow it to run: right-click the file → **Properties** → **Permissions** →
+   tick **Allow executing file as program**. (Or in a terminal:
+   `chmod +x X-Recipe-Bench-*.AppImage`.)
+3. Double-click it. Nothing is installed; your recipes are kept in a
+   `Recipes` folder next to the AppImage.
 
-```
-chmod +x X-Recipe-Bench-*.AppImage
-./X-Recipe-Bench-*.AppImage
-```
-
-It needs glibc 2.35 or newer (Ubuntu 22.04 and later, and similar).
+It needs glibc 2.35 or newer (Ubuntu 22.04, Linux Mint 21 and later, and
+similar). Flatpak and AUR packaging is in `packaging/` and not yet published.
 
 ## Windows (experimental)
 
@@ -138,7 +150,7 @@ One fixed screen, left to right:
 | Panel | What it is for |
 |---|---|
 | **TMB (thin menu bar)** | Tabs down the left edge, bunched at the top like browser tabs on their side. Rest the mouse on a tab and its flyout opens over the screen; move away and it closes after a moment. Click a tab, or press F1–F4, to open or close one at once; Esc closes it. **Pin** keeps a flyout open beside the bar and moves the preview aside. The tabs carry marks: the camera connection's colour and a red dot for new problems (Info · Camera · Log), and a green dot when a camera slot already holds the highlighted copy's recipe (Camera Slots). Timings can be changed in Settings. |
-| **Photos** (F1) | Thumbnails of the open folder, with stars, filters and sorting, over the whole window. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
+| **Photos** (F1) | Thumbnails of the open folder, with stars, colour labels, reject and export marks, filters and sorting, over the whole window. Right-click a photo for labels, marks and copy, move or bin. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
 | **Info · Camera · Log** (F2) | The selected photo's details, the camera connection, and a record of what happened. |
 | **Camera Slots** (F3) | The camera's custom slots C1–C7: read, upload a recipe, restore backups. |
 | **Histogram** (F4) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
@@ -222,11 +234,35 @@ The app always opens maximised in this arrangement.
   JPEG; File → Undo takes a binned photo back), or open it elsewhere.
 - Shows each photo's shutter count and the range across the folder.
 
-**Keyboard**
-- Help → Keyboard shortcuts shows every key and lets you change them.
+**Keyboard** (Help → Keyboard shortcuts shows every key and lets you change them)
+
+| Keys | What they do |
+|---|---|
+| ← → ↑ ↓ | Previous / next photo |
+| 0–5 | Stars |
+| F6–F10 | Colour labels: red, yellow, green, blue, purple |
+| X / E | Reject / mark for export |
+| [ / ] | The photo's own exposure, ⅓ stop down / up |
+| \\ (hold) | Peek at the original |
+| Z / J / H | Clipping marks / camera JPEG as the original / histogram |
+| C / D | Crop and straighten / develop |
+| Ctrl+1…9 | The recipe put on that key (right-click a recipe) |
+| Ctrl+Z / Ctrl+Y | Undo / redo in the Editor |
+| Ctrl + / Ctrl − / Ctrl 0 | Interface bigger / smaller / default |
+| F1–F4, Esc | Open or close the thin menu bar's flyouts |
 
 **Appearance**
 - Dark and light modes and five appearances, in Settings.
+
+## Help and community
+
+- **Questions, recipes and photos:** [r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/).
+- **Something went wrong:** [report a problem](../../issues/new?template=problem.yml).
+  The Log (Info · Camera · Log on the left) shows what happened; please
+  include its last lines.
+- **Tried it with your camera?** [Send a camera report](../../issues/new?template=camera-report.yml),
+  whether it worked or not. It is the most useful help this project can get,
+  especially for the untested slot writing on older bodies and the X-E5.
 
 ## Building from source
 
