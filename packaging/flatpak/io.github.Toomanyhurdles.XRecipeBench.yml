@@ -1,0 +1,50 @@
+# Flatpak manifest for X Recipe Bench, for building locally and for Flathub.
+#
+# Before building, make the list of Rust crates Flatpak downloads in advance
+# (Flatpak builds have no network):
+#   python3 flatpak-cargo-generator.py ../../Cargo.lock -o cargo-sources.json
+# (flatpak-cargo-generator.py is in github.com/flatpak/flatpak-builder-tools.)
+# Then:
+#   flatpak-builder --user --install --force-clean build io.github.Toomanyhurdles.XRecipeBench.yml
+#
+# Notes on the permissions:
+# - device=all: talking to the camera over USB.
+# - filesystem=home: opening photo folders and writing the XMP sidecars
+#   next to the photos, the Recipes folder (Documents/X Recipe Bench/Recipes
+#   inside a Flatpak) and exports.
+# - share=network: only for Tools → Recipe from a link.
+# - Inside a Flatpak the app cannot stop the desktop's camera service
+#   (gvfs); if it holds the camera, close the file manager's camera window.
+app-id: io.github.Toomanyhurdles.XRecipeBench
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: x-recipe-bench
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --device=all
+  - --device=dri
+  - --filesystem=home
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/x-recipe-bench/cargo
+modules:
+  - name: x-recipe-bench
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release -p x-recipe-bench
+      - install -Dm755 target/release/x-recipe-bench /app/bin/x-recipe-bench
+      - install -Dm644 packaging/flatpak/io.github.Toomanyhurdles.XRecipeBench.desktop /app/share/applications/io.github.Toomanyhurdles.XRecipeBench.desktop
+      - install -Dm644 packaging/flatpak/io.github.Toomanyhurdles.XRecipeBench.metainfo.xml /app/share/metainfo/io.github.Toomanyhurdles.XRecipeBench.metainfo.xml
+      - install -Dm644 packaging/appimage/x-recipe-bench.svg /app/share/icons/hicolor/scalable/apps/io.github.Toomanyhurdles.XRecipeBench.svg
+    sources:
+      - type: git
+        url: https://github.com/Toomanyhurdles/x-recipe-bench.git
+        tag: v0.23.0
+      - cargo-sources.json

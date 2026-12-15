@@ -1,0 +1,45 @@
+# Maintainer: Toomanyhurdles
+# Arch Linux package (AUR) built from source.
+# To publish: create an AUR account, then push this PKGBUILD and a .SRCINFO
+# (made with `makepkg --printsrcinfo > .SRCINFO`) to
+# ssh://aur@aur.archlinux.org/x-recipe-bench.git
+pkgname=x-recipe-bench
+pkgver=0.23.0
+pkgrel=1
+pkgdesc="Develop Fujifilm RAF files through the camera's own engine over USB; recipe workbench"
+arch=('x86_64')
+url="https://github.com/Toomanyhurdles/x-recipe-bench"
+license=('MIT')
+depends=('libusb' 'libx11' 'libxcursor' 'libxrandr' 'libxi' 'libxkbcommon' 'mesa' 'xdg-utils')
+makedepends=('cargo' 'git')
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p x-recipe-bench
+}
+
+check() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 target/release/x-recipe-bench "$pkgdir/usr/bin/x-recipe-bench"
+  install -Dm644 packaging/appimage/x-recipe-bench.desktop "$pkgdir/usr/share/applications/x-recipe-bench.desktop"
+  install -Dm644 packaging/appimage/x-recipe-bench.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/x-recipe-bench.svg"
+  install -Dm644 packaging/linux/70-x-recipe-bench.rules "$pkgdir/usr/lib/udev/rules.d/70-x-recipe-bench.rules"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 licenses/craft-libs-LICENSE-MIT.txt "$pkgdir/usr/share/licenses/$pkgname/craft-libs-LICENSE-MIT.txt"
+}
