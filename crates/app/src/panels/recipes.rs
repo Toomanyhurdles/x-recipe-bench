@@ -37,6 +37,19 @@ enum Action {
     Create,
     Rescan,
     OpenFolder,
+    /// Put a recipe on a number key (or take it off with `None`).
+    Hotkey { file: String, key: Option<u8> },
+    /// Look for recipes that give the same look.
+    FindDuplicates,
+}
+
+/// The camera model recipes are judged against: the connected camera's,
+/// or else the selected photo's.
+pub fn body_model(state: &AppState) -> Option<String> {
+    if let crate::state::CameraStatus::Connected { model, .. } = &state.camera {
+        return Some(model.clone());
+    }
+    state.info.as_ref().and_then(|i| i.exif.as_ref()).map(|e| e.model.clone()).filter(|m| !m.is_empty())
 }
 
 /// How wide the Recipes panel needs to be to show every recipe's name in
@@ -89,7 +102,7 @@ fn toolbar(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
             actions.push(Action::Import);
         }
         ui.menu_button("Folder", |ui| {
-            if ui.button("Import a whole folder…").on_hover_text("Every .FP1 in a folder and its subfolders.").clicked() {
+            if ui.button("Import a whole folder…").on_hover_text("Every .FP1 (and .FP2, .FP3) in a folder and its subfolders.").clicked() {
                 actions.push(Action::ImportFolder);
                 ui.close();
             }
@@ -103,6 +116,10 @@ fn toolbar(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
                 .clicked()
             {
                 actions.push(Action::FromPhotos);
+                ui.close();
+            }
+            if ui.button("Find duplicates").on_hover_text("Recipes that give the same look, whatever their names.").clicked() {
+                actions.push(Action::FindDuplicates);
                 ui.close();
             }
             if ui.button("New empty recipe").on_hover_text("Set it up in the Editor, name it, and press Save as new.").clicked() {
@@ -208,8 +225,10 @@ fn recipe_list(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
             hint(ui, "Nothing here. Right-click a recipe to put it in a category.");
         }
 
+        let body = body_model(state).and_then(|m| xrp_recipes::bodies::find(&m));
         let mut hovered: Option<(&RecipeEntry, egui::Rect)> = None;
         for entry in listed {
+            let fit = body.map(|b| xrp_recipes::bodies::fit(&entry.settings, b)).filter(|f| !f.complete());
             let active = state.recipes.active.as_deref() == Some(entry.file_name.as_str());
             let favourite = library.is_in(FAVORITES, &entry.file_name);
             ui.horizontal(|ui| {
@@ -225,11 +244,22 @@ fn recipe_list(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
                     });
                 }
 
-                let mut label = RichText::new(entry.display_name());
+                let key = state.recipe_hotkeys.iter().find(|(_, f)| **f == entry.file_name).map(|(k, _)| *k);
+                let mut text = entry.display_name();
+                if fit.is_some() {
+                    text.push_str(" ⚠");
+                }
+                if let Some(k) = key {
+                    text.push_str(&format!("  ⌨{k}"));
+                }
+                let mut label = RichText::new(text);
                 if entry.recipe.is_err() {
                     label = label.color(ui.visuals().warn_fg_color);
                 }
-                let row = ui.selectable_label(active, label);
+                let mut row = ui.selectable_label(active, label);
+                if let (Some(fit), Some(body)) = (&fit, body) {
+                    row = row.on_hover_text(format!("On the {}, this recipe {}.", body.model, fit.summary()));
+                }
                 if row.clicked() && entry.recipe.is_ok() {
                     actions.push(Action::Use(Some(entry.file_name.clone())));
                 }
@@ -371,6 +401,30 @@ pub(crate) fn hover_card(
 }
 
 fn recipe_menu(ui: &mut Ui, state: &AppState, library: &Library, entry: &RecipeEntry, actions: &mut Vec<Action>) {
+    if let Some(body) = body_model(state).and_then(|m| xrp_recipes::bodies::find(&m)) {
+        let fit = xrp_recipes::bodies::fit(&entry.settings, body);
+        let text = format!("On the {}: {}", body.model, fit.summary());
+        ui.label(RichText::new(text).weak());
+        ui.separator();
+    }
+    let current = state.recipe_hotkeys.iter().find(|(_, f)| **f == entry.file_name).map(|(k, _)| *k);
+    ui.menu_button("Put on a key", |ui| {
+        for k in 1..=9u8 {
+            let taken = state.recipe_hotkeys.get(&k).filter(|f| **f != entry.file_name);
+            let label = match taken.and_then(|f| library.find(f)) {
+                Some(other) => format!("Ctrl+{k} (now {})", other.display_name()),
+                None => format!("Ctrl+{k}"),
+            };
+            if ui.selectable_label(current == Some(k), label).clicked() {
+                actions.push(Action::Hotkey { file: entry.file_name.clone(), key: Some(k) });
+                ui.close();
+            }
+        }
+        if ui.add_enabled(current.is_some(), egui::Button::new("No key")).clicked() {
+            actions.push(Action::Hotkey { file: entry.file_name.clone(), key: None });
+            ui.close();
+        }
+    });
     ui.menu_button("Categories", |ui| {
         for category in &library.categories {
             let mut member = library.is_in(&category.name, &entry.file_name);
@@ -437,6 +491,33 @@ fn perform(state: &mut AppState, action: Action) {
             return;
         }
         Action::ImportFolder => return state.pick_recipe_folder_to_import(),
+        Action::Hotkey { file, key } => {
+            state.recipe_hotkeys.retain(|_, f| *f != file);
+            if let Some(k) = key {
+                state.recipe_hotkeys.insert(k, file.clone());
+                state.recipes.message = Some(format!("Ctrl+{k} now applies {file}."));
+            }
+            return;
+        }
+        Action::FindDuplicates => {
+            let Ok(library) = &state.recipes.library else { return };
+            let groups = xrp_recipes::library::duplicate_groups(&library.recipes);
+            let text = if groups.is_empty() {
+                "No two recipes give the same look.".to_string()
+            } else {
+                let names = |g: &Vec<String>| g.iter().map(|f| library.find(f).map(|e| e.display_name()).unwrap_or_else(|| f.clone())).collect::<Vec<_>>().join(" = ");
+                // Tick every copy after the first, ready to look at or delete in the Recipe Manager.
+                state.recipes.selected = groups.iter().flat_map(|g| g.iter().skip(1).cloned()).collect();
+                format!(
+                    "{} sets of recipes give the same look (the extra copies are ticked in the Recipe Manager): {}",
+                    groups.len(),
+                    groups.iter().map(names).collect::<Vec<_>>().join("; ")
+                )
+            };
+            state.log(text.clone());
+            state.recipes.message = Some(text);
+            return;
+        }
         Action::FromPhotos => return state.pick_photos_for_recipes(),
         Action::ExportCopy(file) => {
             // The export asks for a folder, then copies what is marked.
@@ -499,6 +580,7 @@ fn perform(state: &mut AppState, action: Action) {
             state.pick_recipes_to_import();
             return;
         }
+        Action::Hotkey { .. } | Action::FindDuplicates => Ok(None),
         Action::OpenFolder => {
             paths::show_folder(&library.folder);
             return;

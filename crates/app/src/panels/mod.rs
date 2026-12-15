@@ -19,7 +19,16 @@ use eframe::egui::{self, Rect, Ui, Vec2};
 /// Draws `texture` as large as fits in `rect`, centred, keeping its shape,
 /// turned as `orientation` says.
 pub fn paint_fitted(ui: &Ui, rect: Rect, texture: &egui::TextureHandle, orientation: Orientation, crop: Option<Crop>) {
-    paint_fitted_with_border(ui, rect, texture, orientation, crop, Border::default(), View::default());
+    paint_fitted_with_border(ui, rect, texture, orientation, crop, Border::default(), View::default(), None);
+}
+
+/// Where a picture was drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Painted {
+    /// Screen points per pixel of the picture at zoom 1.
+    pub fit: f32,
+    /// The picture's size on screen at zoom 1 (without the border).
+    pub shown: Vec2,
 }
 
 /// How far the picture is zoomed in and where it is looking.
@@ -39,9 +48,10 @@ impl Default for View {
 }
 
 /// As [`paint_fitted`], with the border around the picture and zoomed and
-/// shifted as `view` says. Picture and border together fill `rect` as far
-/// as they can at zoom 1. Returns how many screen points one pixel of the
-/// picture takes at zoom 1.
+/// shifted as `view` says, and `overlay` (a picture of the same size, such
+/// as clipping marks) drawn over it the same way. Picture and border
+/// together fill `rect` as far as they can at zoom 1.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_fitted_with_border(
     ui: &Ui,
     rect: Rect,
@@ -50,16 +60,18 @@ pub fn paint_fitted_with_border(
     crop: Option<Crop>,
     border: Border,
     view: View,
-) -> Option<f32> {
+    overlay: Option<&egui::TextureHandle>,
+) -> Option<Painted> {
     let whole = orientation.shown_size(texture.size_vec2());
     if whole.x <= 0.0 || whole.y <= 0.0 {
         return None;
     }
     // The part of the upright photo to show: all of it, or the crop.
-    let crop = crop.filter(|c| !c.is_none()).map(|c| c.fitted(whole.x / whole.y));
-    let (size, part) = match crop {
-        Some(c) => (Vec2::new(c.w * whole.x, c.h * whole.y), c.corners(whole.x / whole.y)),
-        None => (whole, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
+    let aspect = whole.x / whole.y;
+    let crop = crop.filter(|c| !c.is_none()).map(|c| c.fitted(aspect));
+    let size = match crop {
+        Some(c) => Vec2::new(c.w * whole.x, c.h * whole.y),
+        None => whole,
     };
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let centre = rect.center() + view.pan * rect.size() * view.zoom;
@@ -80,19 +92,37 @@ pub fn paint_fitted_with_border(
         painter.rect_stroke(framed, 0.0, hairline, egui::StrokeKind::Outside);
     }
 
-    // Four corners, clockwise from the top left, each showing the point of
-    // the stored picture that belongs there.
-    let positions = [fitted.left_top(), fitted.right_top(), fitted.right_bottom(), fitted.left_bottom()];
-    let mut mesh = egui::Mesh::with_texture(texture.id());
+    // A grid over the shown part, each point showing the point of the stored
+    // picture that belongs there. Two triangles are enough unless the
+    // perspective is corrected, which bends straight lines of the grid.
+    let steps = if crop.is_some_and(|c| c.has_perspective()) { 16 } else { 1 };
     // Where a point of the upright photo is in the stored picture.
     let [top_left, top_right, _, bottom_left] = orientation.corners();
     let stored = |(u, v): (f32, f32)| top_left + (top_right - top_left) * u + (bottom_left - top_left) * v;
-    for (position, point) in positions.into_iter().zip(part) {
-        mesh.vertices.push(egui::epaint::Vertex { pos: position, uv: stored(point), color: egui::Color32::WHITE });
+    let source = |u: f32, v: f32| match crop {
+        Some(c) => c.source(c.x + u * c.w, c.y + v * c.h, aspect),
+        None => (u, v),
+    };
+    for texture_id in std::iter::once(texture.id()).chain(overlay.map(|o| o.id())) {
+        let mut mesh = egui::Mesh::with_texture(texture_id);
+        for j in 0..=steps {
+            for i in 0..=steps {
+                let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                let pos = fitted.min + fitted.size() * Vec2::new(u, v);
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv: stored(source(u, v)), color: egui::Color32::WHITE });
+            }
+        }
+        let row = steps + 1;
+        for j in 0..steps {
+            for i in 0..steps {
+                let a = (j * row + i) as u32;
+                let (b, c, d) = (a + 1, a + row as u32 + 1, a + row as u32);
+                mesh.indices.extend_from_slice(&[a, b, c, a, c, d]);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
     }
-    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-    painter.add(egui::Shape::mesh(mesh));
-    Some(fit)
+    Some(Painted { fit, shown: size * fit })
 }
 
 /// A muted line of explanatory text.

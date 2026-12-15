@@ -7,11 +7,13 @@
 //! - [`profile`]: the settings block the camera develops with.
 //! - [`raf`]: reads facts out of a RAF file on disk (no camera needed).
 //! - [`exif`]: reads the details a camera writes into a photo.
+//! - [`backup`]: the camera's whole-settings backup (download and restore).
 //! - [`busy`]: works out which other program is holding the camera.
 //!
 //! The conversion procedure follows the public "fujifilm-ptp-reference"
 //! notes by zgrimz (CC BY 4.0) and the PTP standard (ISO 15740).
 
+pub mod backup;
 pub mod busy;
 pub mod camera;
 pub mod error;

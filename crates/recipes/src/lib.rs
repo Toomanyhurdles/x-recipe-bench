@@ -6,14 +6,20 @@
 //! - [`from_photo`]: the look a photo was shot with, read from the photo.
 //! - [`library`]: the recipes folder and its `categories.txt`.
 //! - [`starters`]: the recipes a new library starts with.
-//! - [`text_import`]: reading a recipe written out as plain text.
+//! - [`text_import`]: reading a recipe written out as plain text (English or German).
+//! - [`link`]: reading a recipe from a web page's HTML.
+//! - [`bodies`]: what each camera body can do, and what a recipe loses on it.
+//! - [`blob`]: slots in the settings backup, for bodies without slot properties.
 //!
 //! Nothing here talks to a camera or draws anything.
 
 pub mod apply;
+pub mod blob;
+pub mod bodies;
 pub mod fp1;
 pub mod from_photo;
 pub mod library;
+pub mod link;
 pub mod settings;
 pub mod slot;
 pub mod starters;

@@ -10,6 +10,8 @@
 //! ```
 //!
 //! The reader is forgiving: it takes what it understands and lists the rest.
+//! Recipes written in German (as shared on German-language sites) are read
+//! too: "Körnungseffekt: Schwach, Groß", "Weißabgleich: Tageslicht, +2 Rot".
 
 use crate::settings::*;
 
@@ -24,6 +26,16 @@ pub struct Imported {
 /// The first signed number in `text`, in tenths: "+1.5" → 15.
 fn number_tenths(text: &str) -> Option<i32> {
     let cleaned = text.replace(['−', '–'], "-");
+    // A German decimal comma ("+0,5") between digits counts as a point.
+    let chars: Vec<char> = cleaned.chars().collect();
+    let cleaned: String = chars
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let between = i > 0 && chars[i - 1].is_ascii_digit() && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit());
+            if *c == ',' && between { '.' } else { *c }
+        })
+        .collect();
     let start = cleaned.find(|c: char| c.is_ascii_digit())?;
     let negative = cleaned[..start].trim_end().ends_with('-');
     let digits: String = cleaned[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -33,11 +45,11 @@ fn number_tenths(text: &str) -> Option<i32> {
 
 fn level_in(text: &str) -> Option<Level> {
     let n = normalise(text);
-    if n.contains("off") {
+    if n.contains("off") || n.starts_with("aus") {
         Some(Level::Off)
-    } else if n.contains("weak") {
+    } else if n.contains("weak") || n.contains("schwach") {
         Some(Level::Weak)
-    } else if n.contains("strong") {
+    } else if n.contains("strong") || n.contains("stark") {
         Some(Level::Strong)
     } else {
         None
@@ -74,6 +86,7 @@ fn film_simulation_in(text: &str) -> Option<i32> {
         ("monochromeg", 0x09),
         ("monochromegreen", 0x09),
         ("monochrome", 0x06),
+        ("monochrom", 0x06),
         ("sepia", 0x0A),
         ("eterna", 0x10),
         ("velvia", 0x02),
@@ -110,7 +123,9 @@ fn wb_shift(text: &str) -> (Option<i32>, Option<i32>) {
         }
         None
     };
-    (near("red", "r"), near("blue", "b"))
+    let red = near("red", "r").or_else(|| near("rot", "r"));
+    let blue = near("blue", "b").or_else(|| near("blau", "b"));
+    (red, blue)
 }
 
 pub fn parse(text: &str) -> Imported {
@@ -129,27 +144,28 @@ pub fn parse(text: &str) -> Imported {
         };
         let mut ok = true;
         match key.as_str() {
-            "" | "filmsimulation" | "filmsim" | "simulation" => match film_simulation_in(value) {
+            "" | "filmsimulation" | "filmsim" | "simulation" | "filmsimulationsmodus" => match film_simulation_in(value) {
                 Some(code) => s.film_simulation = Some(code),
                 // A line without a colon that is not a film simulation is just prose.
                 None if key.is_empty() => continue,
                 None => ok = false,
             },
-            "graineffect" | "grain" => match level_in(value) {
+            "graineffect" | "grain" | "krnungseffekt" | "krnung" | "korneffekt" | "filmkorn" => match level_in(value) {
                 Some(strength) => {
-                    s.grain = Some(Grain { strength, large: normalise(value).contains("large") })
+                    let n = normalise(value);
+                    s.grain = Some(Grain { strength, large: n.contains("large") || n.contains("gro") })
                 }
                 None => ok = false,
             },
-            "colorchromeeffect" | "colorchrome" | "colourchromeeffect" => match level_in(value) {
+            "colorchromeeffect" | "colorchrome" | "colourchromeeffect" | "farbchromeffekt" | "farbchrom" => match level_in(value) {
                 Some(l) => s.color_chrome = Some(l),
                 None => ok = false,
             },
-            "colorchromefxblue" | "colorchromeeffectblue" | "colorchromeblue" | "ccfxblue" => match level_in(value) {
+            "colorchromefxblue" | "colorchromeeffectblue" | "colorchromeblue" | "ccfxblue" | "farbchromfxblau" | "farbchromeffektblau" => match level_in(value) {
                 Some(l) => s.color_chrome_blue = Some(l),
                 None => ok = false,
             },
-            "whitebalance" | "wb" => {
+            "whitebalance" | "wb" | "weiabgleich" | "weissabgleich" => {
                 let n = normalise(value);
                 let kelvin = value
                     .to_lowercase()
@@ -167,15 +183,15 @@ pub fn parse(text: &str) -> Imported {
                     Some(WhiteBalance::Mode(0x8021))
                 } else if n.starts_with("auto") {
                     Some(WhiteBalance::Mode(0x0002))
-                } else if n.starts_with("daylight") {
+                } else if n.starts_with("daylight") || n.starts_with("tageslicht") || n.starts_with("sonnenlicht") {
                     Some(WhiteBalance::Mode(0x0004))
-                } else if n.starts_with("shade") {
+                } else if n.starts_with("shade") || n.starts_with("schatten") {
                     Some(WhiteBalance::Mode(0x8006))
-                } else if n.starts_with("incandescent") || n.starts_with("tungsten") {
+                } else if n.starts_with("incandescent") || n.starts_with("tungsten") || n.starts_with("kunstlicht") || n.starts_with("glhlampe") {
                     Some(WhiteBalance::Mode(0x0006))
-                } else if n.starts_with("underwater") {
+                } else if n.starts_with("underwater") || n.starts_with("unterwasser") {
                     Some(WhiteBalance::Mode(0x0008))
-                } else if n.starts_with("fluorescent") {
+                } else if n.starts_with("fluorescent") || n.starts_with("leuchtstoff") {
                     let which = n.chars().find(|c| ('1'..='3').contains(c)).unwrap_or('1');
                     Some(WhiteBalance::Mode(0x8000 + which.to_digit(10).unwrap() as i32))
                 } else {
@@ -191,45 +207,45 @@ pub fn parse(text: &str) -> Imported {
                     None => ok = false,
                 }
             }
-            "whitebalanceshift" | "wbshift" => {
+            "whitebalanceshift" | "wbshift" | "weiabgleichverschiebung" | "wbverschiebung" => {
                 let (r, b) = wb_shift(value);
                 ok = r.is_some() || b.is_some();
                 s.wb_shift_red = r.map(|v| v.clamp(-9, 9)).or(s.wb_shift_red);
                 s.wb_shift_blue = b.map(|v| v.clamp(-9, 9)).or(s.wb_shift_blue);
             }
-            "dynamicrange" | "dr" => {
+            "dynamicrange" | "dr" | "dynamikumfang" | "dynamikbereich" => {
                 let digits: String = value.chars().filter(|c| c.is_ascii_digit()).collect();
                 match digits.parse::<i32>().ok().filter(|v| [100, 200, 400].contains(v)) {
                     Some(v) => s.dynamic_range = Some(v),
                     None => ok = false, // "DR-Auto" and D-Range Priority are not recipe settings here
                 }
             }
-            "highlight" | "highlights" | "highlighttone" => match number_tenths(value) {
+            "highlight" | "highlights" | "highlighttone" | "lichter" | "lichtertonwert" | "tonwertlichter" => match number_tenths(value) {
                 Some(v) => s.highlight = Some(v.clamp(-20, 40)),
                 None => ok = false,
             },
-            "shadow" | "shadows" | "shadowtone" => match number_tenths(value) {
+            "shadow" | "shadows" | "shadowtone" | "schatten" | "schattentonwert" | "tonwertschatten" => match number_tenths(value) {
                 Some(v) => s.shadow = Some(v.clamp(-20, 40)),
                 None => ok = false,
             },
-            "color" | "colour" => match number_tenths(value) {
+            "color" | "colour" | "farbe" | "farbsttigung" => match number_tenths(value) {
                 Some(v) => s.color = Some(v.clamp(-40, 40)),
                 None => ok = false,
             },
-            "sharpness" | "sharpening" => match number_tenths(value) {
+            "sharpness" | "sharpening" | "schrfe" => match number_tenths(value) {
                 Some(v) => s.sharpness = Some(v.clamp(-40, 40)),
                 None => ok = false,
             },
-            "clarity" => match number_tenths(value) {
+            "clarity" | "klarheit" => match number_tenths(value) {
                 Some(v) => s.clarity = Some(v.clamp(-50, 50)),
                 None => ok = false,
             },
-            "noisereduction" | "highisonr" | "nr" | "highisonoisereduction" => match number_tenths(value) {
+            "noisereduction" | "highisonr" | "nr" | "highisonoisereduction" | "rauschreduzierung" | "rauschunterdrckung" | "highisorauschreduzierung" => match number_tenths(value) {
                 Some(v) => s.noise_reduction = Some((v / 10).clamp(-4, 4)),
                 None => ok = false,
             },
             // Shooting advice, not a development setting.
-            "iso" | "exposurecompensation" | "exposure" | "tonecurve" => continue,
+            "iso" | "exposurecompensation" | "exposure" | "tonecurve" | "belichtungskorrektur" | "objektiv" => continue,
             _ => ok = false,
         }
         if ok {
@@ -276,6 +292,33 @@ mod tests {
         assert_eq!((s.sharpness, s.noise_reduction, s.clarity), (Some(-20), Some(-4), Some(0)));
         assert_eq!(i.understood, 12);
         assert_eq!(i.skipped, vec!["Lens: any".to_string()]);
+    }
+
+    #[test]
+    fn reads_a_recipe_written_in_german() {
+        let i = parse(
+            "Filmsimulation: Classic Chrome\n\
+             Körnungseffekt: Schwach, Groß\n\
+             Farbchrom-Effekt: Stark\n\
+             Weißabgleich: Tageslicht, +2 Rot & -4 Blau\n\
+             Dynamikumfang: DR200\n\
+             Lichter: -1\n\
+             Schatten: +0,5\n\
+             Farbe: +3\n\
+             Schärfe: -2\n\
+             Rauschreduzierung: -4\n\
+             Klarheit: -2",
+        );
+        let s = &i.settings;
+        assert_eq!(s.film_simulation, Some(0x0B));
+        assert_eq!(s.grain, Some(Grain { strength: Level::Weak, large: true }));
+        assert_eq!(s.color_chrome, Some(Level::Strong));
+        assert_eq!(s.white_balance, Some(WhiteBalance::Mode(0x0004)));
+        assert_eq!((s.wb_shift_red, s.wb_shift_blue), (Some(2), Some(-4)));
+        assert_eq!(s.dynamic_range, Some(200));
+        assert_eq!((s.highlight, s.shadow, s.color), (Some(-10), Some(5), Some(30)));
+        assert_eq!((s.sharpness, s.noise_reduction, s.clarity), (Some(-20), Some(-4), Some(-20)));
+        assert!(i.skipped.is_empty(), "{:?}", i.skipped);
     }
 
     #[test]

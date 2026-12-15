@@ -48,6 +48,18 @@ pub enum AppEvent {
     SampleMade { recipe_file: String, result: Result<(), String> },
     /// A photo's shooting details were read, for filtering and sorting.
     Facts(PathBuf, crate::photo::Facts),
+    /// A picture developed for one of the tools, tagged as asked.
+    Rendered { tag: u64, result: Result<image::RgbImage, String> },
+    /// A page fetched for "Recipe from a link": its HTML, or why not.
+    PageFetched { url: String, result: Result<String, String> },
+    /// A file or folder picked for one of the tools.
+    ToolPicked { owner: crate::tools::Owner, purpose: crate::tools::Purpose, path: PathBuf },
+    /// Where to save the camera's settings, or which file to restore.
+    CameraSettingsPicked { path: PathBuf, restore: bool },
+    /// Where to copy or move a photo.
+    PhotoDestPicked { raf: PathBuf, dest: PathBuf, keep: bool },
+    /// The JPEG beside a RAW+JPEG shot was decoded.
+    CameraJpeg { raf: PathBuf, image: Option<ColorImage> },
     /// A line for the Log panel.
     Log(String),
 }

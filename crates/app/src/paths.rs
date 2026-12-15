@@ -35,6 +35,36 @@ pub fn recipes_folder() -> PathBuf {
     }
 }
 
+/// Where copies of the camera's whole settings are kept: `Camera settings`
+/// next to the Recipes folder. They hold the camera's serial number, so
+/// they stay on this computer and are never shared by the app.
+pub fn camera_settings_folder() -> PathBuf {
+    let recipes = recipes_folder();
+    recipes.parent().map(|p| p.join("Camera settings")).unwrap_or_else(|| PathBuf::from("Camera settings"))
+}
+
+/// Named sets of the camera's C1–C7 slots, one folder each, inside the
+/// Recipes folder (the library lists only the folder's own files).
+pub fn slot_sets_folder() -> PathBuf {
+    recipes_folder().join("Slot sets")
+}
+
+/// The app's settings folder (where craft-settings keeps `config.toml`).
+pub fn config_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("X_RECIPE_BENCH_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".")).join(crate::APP_ID)
+}
+
 fn is_writable(folder: &Path) -> bool {
     if std::fs::create_dir_all(folder).is_err() {
         return false;

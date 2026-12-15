@@ -62,6 +62,16 @@ pub enum CameraCommand {
     /// Store a recipe and a name in custom slot `number`. What the slot
     /// held is first saved as a recipe file in `backup_folder`.
     WriteSlot { number: u16, name: String, job: RecipeJob, backup_folder: PathBuf },
+    /// Store a recipe on a film-simulation dial position (FS1 = 1), on
+    /// bodies that have the dial (through the settings backup).
+    WriteDial { position: u16, job: RecipeJob },
+    /// Develop `raf` for one of the tools (contact sheet, sweep, search…)
+    /// and send the picture back tagged `tag`.
+    Render { tag: u64, raf: PathBuf, recipe: Option<RecipeJob>, full: bool },
+    /// Save the camera's whole settings to `dest`.
+    BackupSettings { dest: PathBuf },
+    /// Put settings saved earlier back on the camera.
+    RestoreSettings { source: PathBuf },
 }
 
 pub fn spawn(events: EventSender) -> Sender<CameraCommand> {
@@ -204,11 +214,16 @@ impl Worker {
                         Err(e) => self.fail(key, e, false),
                     }
                 }
-                CameraCommand::Export { raf, recipe, dest, finish } => {
+                CameraCommand::Export { raf, recipe, dest, mut finish } => {
                     let started = Instant::now();
                     let key = key(&raf, &recipe);
-                    let result = self.develop(&raf, recipe.as_ref(), RenderSize::Full).and_then(|(bytes, notes)| {
-                        let bytes = finish.apply(bytes)?;
+                    if finish.options.describe {
+                        finish.meta.recipe = recipe.as_ref().map(|j| j.name.clone());
+                    }
+                    let output = finish.options.format.camera_output();
+                    let result = self.develop_as(&raf, recipe.as_ref(), RenderSize::Full, output).and_then(|(bytes, mut notes)| {
+                        let (bytes, more) = finish.apply_noting(bytes)?;
+                        notes.extend(more);
                         craft_atomic::atomic_write(&dest, &bytes)
                             .map_err(|e| Error::Other(format!("Could not save {}: {e}", dest.display())))?;
                         Ok(notes)
@@ -227,6 +242,46 @@ impl Worker {
                     }
                 }
                 CameraCommand::CancelExports => {}
+                CameraCommand::Render { tag, raf, recipe, full } => {
+                    let size = if full { RenderSize::Full } else { RenderSize::Preview };
+                    let result = self
+                        .develop(&raf, recipe.as_ref(), size)
+                        .and_then(|(bytes, _)| decode_rgb(&bytes));
+                    if let Err(error) = &result {
+                        self.drop_if_lost(error);
+                    }
+                    self.events.send(AppEvent::Rendered { tag, result: result.map_err(|e| e.to_string()) });
+                }
+                CameraCommand::BackupSettings { dest } => {
+                    let result = self.backup_settings(&dest);
+                    if let Err(error) = &result {
+                        self.drop_if_lost(error);
+                    }
+                    self.events.log(match result {
+                        Ok(model) => format!(
+                            "Saved the {model}'s settings to {}. The file holds the camera's serial number: keep it private.",
+                            dest.display()
+                        ),
+                        Err(e) => format!("Could not save the camera's settings: {e}"),
+                    });
+                }
+                CameraCommand::RestoreSettings { source } => {
+                    let result = self.restore_settings(&source);
+                    if let Err(error) = &result {
+                        self.drop_if_lost(error);
+                    }
+                    self.events.log(match result {
+                        Ok(()) => format!("Put the settings from {} back on the camera.", source.display()),
+                        Err(e) => format!("Could not restore the camera's settings: {e}"),
+                    });
+                }
+                CameraCommand::WriteDial { position, job } => {
+                    let result = self.write_dial(position, &job);
+                    if let Err(error) = &result {
+                        self.drop_if_lost(error);
+                    }
+                    self.events.send(AppEvent::SlotWritten(result.map_err(|e| e.to_string())));
+                }
                 CameraCommand::Sample { raf, job, dest, orientation } => {
                     let result = self.develop(&raf, Some(&job), RenderSize::Preview).and_then(|(bytes, _notes)| {
                         save_sample(&bytes, orientation, &dest)
@@ -311,12 +366,19 @@ impl Worker {
         self.events.send(AppEvent::Camera(CameraStatus::Disconnected));
     }
 
-    /// Develops `raf` with `recipe` (or as shot). Returns the image and any notes.
-    fn develop(
+    /// Develops `raf` with `recipe` (or as shot) as a JPEG. Returns the image and any notes.
+    fn develop(&mut self, raf: &Path, recipe: Option<&RecipeJob>, size: RenderSize) -> Result<(Vec<u8>, Vec<String>), Error> {
+        self.develop_as(raf, recipe, size, xrp_camera::profile::output::JPEG)
+    }
+
+    /// As [`develop`](Self::develop), making the kind of file `output` says
+    /// (see `profile::output`).
+    fn develop_as(
         &mut self,
         raf: &Path,
         recipe: Option<&RecipeJob>,
         size: RenderSize,
+        output: i32,
     ) -> Result<(Vec<u8>, Vec<String>), Error> {
         let camera = self
             .camera
@@ -340,9 +402,25 @@ impl Worker {
         let as_shot = &self.loaded.as_ref().unwrap().as_shot;
 
         let mut notes = Vec::new();
+        // Another kind of file than JPEG is a profile change of its own.
+        let as_shot_as = |profile: &Profile| {
+            let mut p = profile.clone();
+            if output != xrp_camera::profile::output::JPEG {
+                p.set(xrp_camera::profile::cell::FILE_TYPE, output);
+            }
+            p
+        };
+        let recipe = match (recipe, output == xrp_camera::profile::output::JPEG) {
+            (Some(job), _) => Some(job.clone()),
+            (None, true) => None,
+            // The original look in another kind of file.
+            (None, false) => Some(RecipeJob { file_name: String::new(), name: "as shot".into(), settings: Settings::default() }),
+        };
+        let recipe = recipe.as_ref();
         match recipe {
             Some(job) => {
-                let applied = apply::apply(&job.settings, as_shot);
+                let mut applied = apply::apply(&job.settings, as_shot);
+                applied.profile = as_shot_as(&applied.profile);
                 notes = applied.notes;
                 // From here the camera's profile may differ from as shot, even if the write fails.
                 self.profile_changed = true;
@@ -357,7 +435,7 @@ impl Worker {
                 // Read back and report anything the camera did not take.
                 if let Some(now) = camera.read_profile().ok().and_then(Profile::from_bytes) {
                     for (index, wanted, got) in applied.profile.differences(&now) {
-                        let changed_by_recipe = as_shot.get(index) != Some(wanted);
+                        let changed_by_recipe = as_shot.get(index) != Some(wanted) && index != xrp_camera::profile::cell::FILE_TYPE;
                         if changed_by_recipe {
                             notes.push(format!(
                                 "The camera did not accept {} (asked for {wanted}, it kept {got}).",
@@ -382,8 +460,157 @@ impl Worker {
     }
 
     fn read_slots(&mut self) -> Result<Vec<SlotInfo>, Error> {
+        if let Some(layout) = self.blob_layout() {
+            // Only the names can be read from these bodies' settings backup.
+            let blob = self.read_backup_fresh()?;
+            let names = xrp_recipes::blob::bank_names(&layout, &blob);
+            return Ok((0..layout.slots)
+                .map(|i| {
+                    let read = slots::SlotRead {
+                        number: i as u16 + 1,
+                        name: names.get(i).cloned().unwrap_or_default(),
+                        values: Vec::new(),
+                    };
+                    SlotInfo { settings: Settings::default(), read }
+                })
+                .collect());
+        }
         let slots = self.connected()?.read_slots()?;
         Ok(slots.into_iter().map(|read| SlotInfo { settings: slot::settings_of(&read), read }).collect())
+    }
+
+    /// The settings-backup slot layout, for a body that has no slot
+    /// properties but whose backup layout is known (X100F, X-T3, …).
+    fn blob_layout(&mut self) -> Option<xrp_recipes::blob::BankLayout> {
+        let camera = self.camera.as_ref()?;
+        let has_properties = camera.info.properties.contains(&slots::prop::SELECT);
+        if has_properties {
+            return None;
+        }
+        xrp_recipes::blob::bank_layout(&camera.info.model)
+    }
+
+    /// Ends the session and opens a new one. The camera turns down a
+    /// settings download and upload in one session, so they are kept apart.
+    fn reconnect(&mut self) -> Result<(), Error> {
+        if let Some(camera) = self.camera.take() {
+            camera.close();
+        }
+        self.loaded = None;
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        self.camera = Some(open_camera()?);
+        Ok(())
+    }
+
+    /// Downloads the settings backup in a session of its own.
+    fn read_backup_fresh(&mut self) -> Result<Vec<u8>, Error> {
+        let blob = self.connected()?.read_backup()?;
+        self.reconnect()?;
+        Ok(blob)
+    }
+
+    /// Saves a copy of the camera's settings next to the Recipes folder
+    /// before changing them, and returns where it went.
+    fn keep_safety_copy(&self, blob: &[u8]) -> Result<PathBuf, Error> {
+        let model = xrp_camera::backup::model_of(blob).unwrap_or_else(|| "camera".into());
+        let folder = crate::paths::camera_settings_folder();
+        std::fs::create_dir_all(&folder).map_err(|e| Error::Other(format!("Could not make {}: {e}", folder.display())))?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let path = folder.join(format!("{model} settings before a change {stamp}.bin"));
+        craft_atomic::atomic_write(&path, blob).map_err(|e| Error::Other(format!("Could not save {}: {e}", path.display())))?;
+        Ok(path)
+    }
+
+    /// Writes patches into the camera's settings through its backup:
+    /// download, keep a safety copy, patch, upload, read back. Returns the
+    /// offsets the camera did not keep, and where the safety copy is.
+    fn patch_settings(
+        &mut self,
+        size: usize,
+        checksum: xrp_recipes::blob::Checksum,
+        volatile: &[usize],
+        make: impl FnOnce(&[u8]) -> Result<Vec<xrp_recipes::blob::Patch>, String>,
+    ) -> Result<(Vec<usize>, PathBuf), Error> {
+        let before = self.read_backup_fresh()?;
+        let safety = self.keep_safety_copy(&before)?;
+        let patches = make(&before).map_err(Error::Other)?;
+        let after = xrp_recipes::blob::apply(&before, size, checksum, &patches).map_err(Error::Other)?;
+        self.connected()?.restore_backup(&after)?;
+        self.reconnect()?;
+        let check = self.read_backup_fresh()?;
+        Ok((xrp_recipes::blob::not_kept(&patches, &check, volatile), safety))
+    }
+
+    /// Stores a recipe in slot `number` of a body without slot properties.
+    fn upload_through_backup(
+        &mut self,
+        layout: xrp_recipes::blob::BankLayout,
+        number: u16,
+        name: &str,
+        job: &RecipeJob,
+    ) -> Result<SlotReport, Error> {
+        let index = number.saturating_sub(1) as usize;
+        let (_, dropped) = xrp_recipes::blob::bank_patches(&layout, index, &job.settings).map_err(Error::Other)?;
+        let settings = job.settings.clone();
+        let wanted_name = slots::clean_name(name);
+        let layout_for_patch = layout.clone();
+        let (lost, safety) = self.patch_settings(layout.size, layout.checksum, layout.volatile, move |blob| {
+            let (mut patches, _) = xrp_recipes::blob::bank_patches(&layout_for_patch, index, &settings)?;
+            patches.extend(xrp_recipes::blob::name_patches(&layout_for_patch, index, blob, &wanted_name));
+            Ok(patches)
+        })?;
+        let mut lines = vec![format!("Uploaded \"{}\" to C{number} through the camera's settings backup (untested on this body: please check the slot on the camera).", job.name)];
+        if !dropped.is_empty() {
+            lines.push(format!("This camera's slots cannot hold: {}.", dropped.join(", ")));
+        }
+        if !lost.is_empty() {
+            lines.push(format!("The camera did not keep {} of the changed bytes.", lost.len()));
+        }
+        lines.push(format!("A copy of the camera's settings from before the change is in {} (it holds the serial number: keep it private).", safety.display()));
+        Ok(SlotReport { complete: lost.is_empty(), lines, backup: None })
+    }
+
+    /// Stores a recipe on a film-simulation dial position (X-E5).
+    fn write_dial(&mut self, position: u16, job: &RecipeJob) -> Result<SlotReport, Error> {
+        let model = self.connected()?.info.model.clone();
+        let layout = xrp_recipes::blob::dial_layout(&model)
+            .ok_or_else(|| Error::Other(format!("The {model}'s film-simulation dial positions are not mapped yet.")))?;
+        let index = position.saturating_sub(1) as usize;
+        let (_, dropped) = xrp_recipes::blob::dial_patches(&layout, index, &job.settings).map_err(Error::Other)?;
+        let settings = job.settings.clone();
+        let layout_for_patch = layout.clone();
+        let volatile = [0x120usize, 0x121];
+        let (lost, safety) = self.patch_settings(layout.size, layout.checksum, &volatile, move |_| {
+            xrp_recipes::blob::dial_patches(&layout_for_patch, index, &settings).map(|(p, _)| p)
+        })?;
+        let mut lines = vec![format!("Put \"{}\" on dial position FS{position} (untested: please check it on the camera).", job.name)];
+        if !dropped.is_empty() {
+            lines.push(format!("Dial positions cannot hold: {}.", dropped.join(", ")));
+        }
+        if !lost.is_empty() {
+            lines.push(format!("The camera did not keep {} of the changed bytes.", lost.len()));
+        }
+        lines.push(format!("A copy of the camera's settings from before the change is in {}.", safety.display()));
+        Ok(SlotReport { complete: lost.is_empty(), lines, backup: None })
+    }
+
+    /// Saves the camera's whole settings to a file. Returns the model.
+    fn backup_settings(&mut self, dest: &Path) -> Result<String, Error> {
+        let blob = self.read_backup_fresh()?;
+        craft_atomic::atomic_write(dest, &blob).map_err(|e| Error::Other(format!("Could not save {}: {e}", dest.display())))?;
+        Ok(xrp_camera::backup::model_of(&blob).unwrap_or_else(|| "camera".into()))
+    }
+
+    /// Puts settings saved earlier back, after checking they are this body's.
+    fn restore_settings(&mut self, source: &Path) -> Result<(), Error> {
+        let blob = std::fs::read(source).map_err(|e| Error::Other(format!("Could not read {}: {e}", source.display())))?;
+        let current = self.read_backup_fresh()?;
+        if let Some(why) = xrp_camera::backup::check_restore(&blob, &current) {
+            return Err(Error::Other(why));
+        }
+        self.keep_safety_copy(&current)?;
+        self.connected()?.restore_backup(&blob)?;
+        self.reconnect()
     }
 
     /// Stores a recipe in a custom slot: reads the slot, saves what it holds
@@ -395,6 +622,9 @@ impl Worker {
         job: &RecipeJob,
         backup_folder: &Path,
     ) -> Result<SlotReport, Error> {
+        if let Some(layout) = self.blob_layout() {
+            return self.upload_through_backup(layout, number, name, job);
+        }
         let camera = self.connected()?;
         let model = camera.info.model.clone();
         let before = camera.read_slot(number)?;
@@ -489,6 +719,13 @@ fn save_sample(jpeg: &[u8], orientation: Orientation, dest: &Path) -> Result<(),
     craft_atomic::atomic_write(dest, &out).map_err(|e| Error::Other(format!("Could not save {}: {e}", dest.display())))
 }
 
+/// A developed JPEG as pixels, turned upright as the camera recorded.
+pub fn decode_rgb(jpeg: &[u8]) -> Result<image::RgbImage, Error> {
+    let recorded = xrp_camera::exif::parse_jpeg(jpeg).map(|e| e.orientation).unwrap_or(1);
+    let img = crate::jpeg::decode(jpeg).map_err(|e| Error::Other(format!("Could not read the developed image: {e}")))?;
+    Ok(Orientation::from_exif(recorded).apply(img).to_rgb8())
+}
+
 fn decode(jpeg: &[u8]) -> Result<ColorImage, Error> {
     let recorded = xrp_camera::exif::parse_jpeg(jpeg).map(|e| e.orientation).unwrap_or(1);
     let img = crate::jpeg::decode(jpeg)
@@ -504,7 +741,7 @@ mod tests {
     use crate::border::Border;
 
     fn finish(orientation: Orientation, border: Border) -> Finish {
-        Finish { orientation, crop: None, border, options: Default::default() }
+        Finish { orientation, crop: None, border, options: Default::default(), meta: Default::default() }
     }
 
     fn photo(orientation: u16) -> Vec<u8> {

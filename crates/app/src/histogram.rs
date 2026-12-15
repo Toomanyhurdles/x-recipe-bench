@@ -94,6 +94,27 @@ pub fn draw(ui: &mut Ui, histogram: &Histogram, size: Vec2) {
     }
 }
 
+/// Marks for clipping: red where a channel is at its top (lost
+/// highlights), blue where every channel is at the bottom (crushed
+/// shadows), see-through elsewhere. Drawn over the photo.
+pub fn clipping_overlay(image: &ColorImage) -> ColorImage {
+    let pixels = image
+        .pixels
+        .iter()
+        .map(|p| {
+            let [r, g, b, _] = p.to_array();
+            if r >= 254 || g >= 254 || b >= 254 {
+                Color32::from_rgba_unmultiplied(255, 0, 0, 210)
+            } else if r <= 2 && g <= 2 && b <= 2 {
+                Color32::from_rgba_unmultiplied(0, 90, 255, 210)
+            } else {
+                Color32::TRANSPARENT
+            }
+        })
+        .collect();
+    ColorImage::new(image.size, pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

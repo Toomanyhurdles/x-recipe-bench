@@ -35,7 +35,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     } else {
         format!("{} of {} files shown", files.len(), state.files.len())
     };
-    hint(ui, &format!("{}  ·  {count}  ·  stars: click them on a thumbnail, right-click it, or press 1–5", folder.display()));
+    hint(ui, &format!("{}  ·  {count}  ·  stars: click them on a thumbnail, right-click it, or press 1–5; right-click for labels, marks and files", folder.display()));
     shutter_range(ui, state);
     filter_bar(ui, state);
     ui.separator();
@@ -182,6 +182,28 @@ fn thumbnail(ui: &mut Ui, state: &mut AppState, path: &std::path::Path, cell: Ve
             state.set_stars(&path, if n == stars { 0 } else { n });
         }
     }
+    // Marks, only on photos that have them: the colour label as a dot,
+    // reject as a cross (and the picture dimmed), export as an arrow.
+    let note = state.note_of(&path);
+    let mut badge_x = rect.right() - 10.0;
+    let badge_y = rect.top() + 12.0;
+    if let Some(label) = note.label {
+        let [r, g, b] = label.rgb();
+        ui.painter().circle_filled(egui::pos2(badge_x, badge_y), 6.0, Color32::from_rgb(r, g, b));
+        ui.painter().circle_stroke(egui::pos2(badge_x, badge_y), 6.0, Stroke::new(1.0, Color32::from_black_alpha(160)));
+        badge_x -= 16.0;
+    }
+    for (on, sign) in [(note.export_mark, "⇪"), (note.rejected, "✕")] {
+        if on {
+            let at = egui::pos2(badge_x, badge_y);
+            ui.painter().circle_filled(at, 8.0, Color32::from_black_alpha(170));
+            ui.painter().text(at, egui::Align2::CENTER_CENTER, sign, egui::FontId::proportional(12.0), Color32::WHITE);
+            badge_x -= 18.0;
+        }
+    }
+    if note.rejected {
+        ui.painter().rect_filled(picture, 0.0, Color32::from_black_alpha(110));
+    }
     if selected {
         ui.painter().rect_stroke(
             rect,
@@ -200,6 +222,58 @@ fn thumbnail(ui: &mut Ui, state: &mut AppState, path: &std::path::Path, cell: Ve
                 state.set_stars(&path, n);
                 ui.close();
             }
+        }
+        ui.separator();
+        ui.menu_button("Colour label", |ui| {
+            for label in crate::photo::Label::ALL {
+                if ui.selectable_label(note.label == Some(label), label.name()).clicked() {
+                    state.toggle_label(&path, label);
+                    ui.close();
+                }
+            }
+            if ui.add_enabled(note.label.is_some(), egui::Button::new("No label")).clicked() {
+                state.change_marks(&path, |m| m.label = None);
+                ui.close();
+            }
+        });
+        if ui.selectable_label(note.rejected, "Rejected").clicked() {
+            state.change_marks(&path, |m| m.rejected = !m.rejected);
+            ui.close();
+        }
+        if ui.selectable_label(note.export_mark, "Marked for export").clicked() {
+            state.change_marks(&path, |m| m.export_mark = !m.export_mark);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Copy to…").clicked() {
+            state.dialogs.ask(
+                craft_dialogs::FileDialog::folder().title("Copy the photo to"),
+                crate::state::Asked::PhotoTo { raf: path.clone(), keep: true },
+            );
+            ui.close();
+        }
+        if ui.button("Move to…").clicked() {
+            state.dialogs.ask(
+                craft_dialogs::FileDialog::folder().title("Move the photo to"),
+                crate::state::Asked::PhotoTo { raf: path.clone(), keep: false },
+            );
+            ui.close();
+        }
+        if ui.button("Move to the bin").on_hover_text("With its sidecar and camera JPEG. File → Undo takes it back.").clicked() {
+            state.trash_photo(&path);
+            ui.close();
+        }
+        if ui.button("Open in another program").on_hover_text("Opens the RAF in the program your desktop uses for it.").clicked() {
+            if let Err(e) = crate::fileops::open_with_desktop(&path) {
+                state.log(e);
+            }
+            ui.close();
+        }
+        if ui.button("Show in its folder").clicked() {
+            if let Some(dir) = path.parent() {
+                crate::paths::show_folder(dir);
+            }
+            ui.close();
         }
     });
     if response.double_clicked() {
@@ -253,6 +327,12 @@ fn filter_bar(ui: &mut Ui, state: &mut AppState) {
     let mut isos: Vec<u32> = state.facts.values().filter_map(|f| f.iso).collect();
     isos.sort();
     isos.dedup();
+    let mut cameras: Vec<String> = state.facts.values().map(|f| f.model.clone()).filter(|m| !m.is_empty()).collect();
+    cameras.sort();
+    cameras.dedup();
+    let mut focals: Vec<(f64, String)> = state.facts.values().filter_map(|f| f.focal_length.map(|l| (l, f.focal_label()))).collect();
+    focals.sort_by(|a, b| a.0.total_cmp(&b.0));
+    focals.dedup_by(|a, b| a.1 == b.1);
 
     let filter = &mut state.filter;
     // Wrap within what can be seen of the panel.
@@ -269,6 +349,28 @@ fn filter_bar(ui: &mut Ui, state: &mut AppState) {
         pick(ui, "filter_aperture", "Any aperture", &mut filter.aperture, apertures.into_iter().map(|(_, l)| (l.clone(), l)).collect(), 96.0);
         pick(ui, "filter_shutter", "Any shutter", &mut filter.shutter, shutters.into_iter().map(|(_, l)| (l.clone(), l)).collect(), 96.0);
         pick(ui, "filter_iso", "Any ISO", &mut filter.iso, isos.into_iter().map(|i| (i, format!("ISO {i}"))).collect(), 84.0);
+        if cameras.len() > 1 {
+            pick(ui, "filter_camera", "Any camera", &mut filter.camera, cameras.into_iter().map(|c| (c.clone(), c)).collect(), 96.0);
+        }
+        pick(ui, "filter_focal", "Any focal length", &mut filter.focal, focals.into_iter().map(|(_, l)| (l.clone(), l)).collect(), 110.0);
+        pick(ui, "filter_label", "Any label", &mut filter.label, crate::photo::Label::ALL.iter().map(|l| (*l, l.name().to_string())).collect(), 84.0);
+        {
+            use crate::photo::Rejects;
+            let shown = match filter.rejects {
+                Rejects::Show => "With rejects",
+                Rejects::Hide => "Without rejects",
+                Rejects::Only => "Only rejects",
+            };
+            if ui.available_size_before_wrap().x < 140.0 {
+                ui.end_row();
+            }
+            egui::ComboBox::from_id_salt("filter_rejects").selected_text(shown).width(110.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut filter.rejects, Rejects::Show, "With rejects");
+                ui.selectable_value(&mut filter.rejects, Rejects::Hide, "Without rejects");
+                ui.selectable_value(&mut filter.rejects, Rejects::Only, "Only rejects");
+            });
+        }
+        ui.checkbox(&mut filter.export_marked, "Marked for export");
         if ui.add_enabled(filter.is_filtering(), egui::Button::new("Clear")).on_hover_text("Show every photo again.").clicked() {
             filter.clear();
         }

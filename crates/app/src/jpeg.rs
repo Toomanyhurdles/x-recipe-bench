@@ -57,7 +57,13 @@ fn to_image(decoded: craft_jpeg::Decoded) -> Result<DynamicImage, String> {
 /// camera's JPEG, its EXIF block goes along, marked upright because the pixels
 /// already are.
 pub fn encode(image: &RgbImage, quality: u8, details_from: Option<&[u8]>) -> Result<Vec<u8>, String> {
-    let segments: Vec<(u8, Vec<u8>)> = details_from.and_then(xrp_camera::exif::upright_segment).into_iter().collect();
+    encode_with(image, quality, details_from, &[])
+}
+
+/// As [`encode`], with more APPn segments (marker, payload) after the EXIF.
+pub fn encode_with(image: &RgbImage, quality: u8, details_from: Option<&[u8]>, extra: &[(u8, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let mut segments: Vec<(u8, Vec<u8>)> = details_from.and_then(xrp_camera::exif::upright_segment).into_iter().collect();
+    segments.extend(extra.iter().cloned());
     craft_jpeg::encode_baseline(
         image.as_raw(),
         image.width() as usize,
@@ -69,6 +75,41 @@ pub fn encode(image: &RgbImage, quality: u8, details_from: Option<&[u8]>) -> Res
         &segments,
     )
     .map_err(|e| e.to_string())
+}
+
+/// The APP1 marker, and the name that starts an XMP packet's APP1 segment.
+pub const APP1: u8 = 0xE1;
+pub const XMP_NAME: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+
+/// An XMP packet as an APP1 segment payload.
+pub fn xmp_segment(packet: &str) -> (u8, Vec<u8>) {
+    let mut payload = XMP_NAME.to_vec();
+    payload.extend_from_slice(packet.as_bytes());
+    (APP1, payload)
+}
+
+/// `jpeg` with one more segment, placed after the APPn segments already at
+/// its start (so the EXIF stays first). The pixels are not touched.
+pub fn with_segment(jpeg: &[u8], (marker, payload): (u8, Vec<u8>)) -> Result<Vec<u8>, String> {
+    if jpeg.len() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 {
+        return Err("not a JPEG".into());
+    }
+    if payload.len() + 2 > 0xFFFF {
+        return Err("the details are too long for a JPEG segment".into());
+    }
+    let mut at = 2;
+    while at + 4 <= jpeg.len() && jpeg[at] == 0xFF && (0xE0..=0xEF).contains(&jpeg[at + 1]) {
+        let length = u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]) as usize;
+        at += 2 + length;
+    }
+    let at = at.min(jpeg.len());
+    let mut out = Vec::with_capacity(jpeg.len() + payload.len() + 4);
+    out.extend_from_slice(&jpeg[..at]);
+    out.extend_from_slice(&[0xFF, marker]);
+    out.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&payload);
+    out.extend_from_slice(&jpeg[at..]);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -87,6 +128,17 @@ mod tests {
         // A quick small decode for thumbnails: 1/4 still covers 16 pixels.
         assert_eq!(decode_at_least(&jpeg, 16).unwrap().width(), 16);
         assert!(decode(b"not a picture").is_err());
+    }
+
+    #[test]
+    fn a_segment_is_added_after_the_exif() {
+        let camera = xrp_camera::exif::test_jpeg(1, &[]);
+        let img = RgbImage::from_pixel(8, 8, image::Rgb([1, 2, 3]));
+        let jpeg = encode(&img, 90, Some(&camera)).unwrap();
+        let out = with_segment(&jpeg, xmp_segment("<x:xmpmeta/>")).unwrap();
+        assert_eq!(xrp_camera::exif::parse_jpeg(&out).unwrap().model, "X-T4");
+        assert!(out.windows(12).any(|w| w == b"<x:xmpmeta/>"));
+        assert_eq!(decode(&out).unwrap().width(), 8);
     }
 
     #[test]

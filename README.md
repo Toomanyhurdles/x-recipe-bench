@@ -34,11 +34,28 @@ it worked or not. That is the most useful help this project can get.
   "Windows (experimental)" below.
 - **Recent versions:** 0.19 moved the app onto the craft-libs shared
   libraries; 0.20–0.22 brought the TMB flyouts, interface sizing and the
-  narrower Editor. The camera code is unchanged since it was confirmed on
+  narrower Editor. 0.23 added the Tools menu (recipe cards, contact sheets,
+  before/after, setting sweeps, blind A/B tests, recipe from an edit, LUT
+  export, statistics, memory-card import, recipes from links, slot sets),
+  XMP sidecars, colour labels, reject and export marks, per-photo exposure,
+  clipping marks, perspective correction, TIFF/HEIF/JPEG XL export and
+  editable keyboard shortcuts. The camera code is unchanged since it was confirmed on
   the X-T4, but these newer screens have mostly been tried on test computers.
 - **macOS:** never built. **Wayland:** untested (window snapping needs X11).
 
 Software that talks to a camera over USB is used at your own risk.
+
+### Your camera's warranty
+
+Fujifilm says that connecting to or controlling its cameras with a program it
+has not licensed voids the camera's limited warranty. This was
+[reported by Fuji X Weekly](https://fujixweekly.com/2026/06/08/your-cameras-warranty-might-be-voided/)
+in June 2026 after speaking with Fujifilm. The same report passes on an
+unconfirmed claim that the camera keeps a record of such connections.
+X Recipe Bench talks to the camera the way Fujifilm's own X RAW Studio does,
+but it is not made or approved by Fujifilm, so this applies to it too.
+Consumer law where you live may limit such terms. The app shows this note
+once, the first time a camera is connected.
 
 ## Why use it
 
@@ -52,7 +69,15 @@ Software that talks to a camera over USB is used at your own risk.
   import from X RAW Studio files, pasted text, or the look a photo was shot
   with.
 - **Custom slots**: upload a recipe, with its name, to C1–C7 on the camera,
-  with an automatic backup of what was there.
+  with an automatic backup of what was there; save and restore whole sets of
+  slots.
+- **Made for sharing**: recipe cards, contact sheets of many recipes, and
+  before/after pictures and animations, all developed by the camera.
+- **Learn what settings do**: sweep one setting across its range, compare
+  recipes blind, or let the camera search for the recipe closest to a photo
+  you edited elsewhere.
+- **Take recipes elsewhere**: export a recipe as a 3D LUT (.cube) for
+  Lightroom, DaVinci Resolve and video editors.
 
 ## Download
 
@@ -132,15 +157,22 @@ The app always opens maximised in this arrangement.
 ## What it does
 
 **Developing**
-- Sends a RAF to the camera and shows the JPEG the camera makes from it.
+- Sends a RAF to the camera and shows the picture the camera makes from it.
 - 1, 2 or 4 copies of the same photo with different recipes, each labelled.
-- Zoom and pan; rotate and flip; crop (free, fixed or custom shapes) and
-  straighten.
-- Export the full-size JPEG, with optional border, resize and file-name
-  pattern. A photo that is not turned, cropped, bordered or resized is saved
-  exactly as the camera made it.
-- Batch export: one photo or every photo shown, with one look or every look
-  in the Preview.
+- Zoom up to 800% with a navigator, and pan; rotate and flip; crop (free,
+  fixed or custom shapes), straighten (by hand or Auto) and correct
+  converging lines (by hand or Auto).
+- Hold `\` to peek at the original; `Z` shows clipped highlights (red) and
+  crushed shadows (blue); `J` shows the camera's own JPEG of a RAW+JPEG shot
+  as the original.
+- Each photo can have its own exposure, on top of any recipe's (`[` and `]`).
+- Export at full size as JPEG, 8- or 16-bit TIFF, 10-bit HEIF (on bodies
+  whose camera makes them) or JPEG XL, with optional border, resize, artist,
+  copyright, and the recipe's name, stars and label written into the file.
+  A photo that is not changed is saved exactly as the camera made it.
+- Batch export: one photo, every photo shown, or just those marked for
+  export, with one look or every look in the Preview. A batch cut short is
+  offered again the next time the app opens.
 
 **Recipes**
 - Each recipe is its own `.FP1` file (the X RAW Studio format) in a `Recipes`
@@ -148,25 +180,50 @@ The app always opens maximised in this arrangement.
 - Categories live in `categories.txt` in that folder. A recipe can be in
   several; deleting a category never deletes a file.
 - Descriptions are stored inside the FP1 file.
-- Import files or whole folders; make a recipe from pasted text, or from the
+- Import `.FP1`, `.FP2` and `.FP3` files or whole folders; make a recipe from
+  pasted text (English or German), from a web page's address, or from the
   look stored in a Fujifilm JPEG or RAF.
+- Recipes on keys: put a recipe on Ctrl+1…9.
+- Each recipe is checked against the connected camera (or the photo's): a ⚠
+  marks one that uses something the body lacks, such as Clarity on an X-T3.
+- Find duplicates: recipes that give the same look, whatever their names.
 - 25 starter recipes are installed the first time.
 - Optional sample pictures: the camera develops a photo of yours with each
   recipe, once, and the small result is kept in `Recipes/Samples/`.
 
-**Camera custom slots**
+**Tools menu** (the camera develops every picture)
+- Recipe card, contact sheet, before and after (picture or GIF).
+- Setting sweep, blind A/B test, recipe from an edit.
+- Export a recipe as a LUT, usage statistics, recipe from a link, slot sets,
+  import from a memory card.
+
+**Camera**
 - Reads the camera's slots (C1, C2, …) and their names.
 - Uploads a recipe and a name into a slot. What the slot held is first saved
   as a recipe file in a "Camera backups" category, and every setting is read
   back afterwards.
 - Saves a slot's contents into the library, and restores a backup.
+- Save all the camera's settings to a file and restore them (File menu).
+  The file holds the camera's serial number, so keep it private.
+- **Untested**: writing slots on bodies without slot properties (X100F,
+  X-Pro2, X-T2, X-T20, X-E3, X-T3, X-T30) through the settings backup, and
+  the X-E5's film-simulation dial positions. A copy of all the camera's
+  settings is saved first. Reports from owners are very welcome.
 
 **Photos**
-- Stars (1–5), crop and rotation are written to one file per photo folder,
-  `X Recipe Bench.json`. The RAF files are never changed.
-- Filter by stars, lens, aperture, shutter speed and ISO; sort by any of
-  those, name or date.
+- Stars, colour labels, reject and export marks, crop, perspective,
+  rotation and each photo's exposure are written to an XMP sidecar next to
+  each photo (`DSCF1234.xmp`). Stars and labels use the standard fields, so
+  Lightroom, darktable and digiKam see them; a sidecar another program wrote
+  keeps its own content. The RAF files are never changed.
+- Filter by stars, label, rejects, export mark, camera, lens, focal length,
+  aperture, shutter speed and ISO; sort by several of those, name or date.
+- Right-click a photo to copy, move or bin it (with its sidecar and camera
+  JPEG; File → Undo takes a binned photo back), or open it elsewhere.
 - Shows each photo's shutter count and the range across the folder.
+
+**Keyboard**
+- Help → Keyboard shortcuts shows every key and lets you change them.
 
 **Appearance**
 - Dark and light modes and five appearances, in Settings.
@@ -232,6 +289,7 @@ crates/camera/         talks to the camera; no user interface
   src/camera.rs        connect, upload a RAF, develop it
   src/profile.rs       the settings block the camera develops with
   src/slots.rs         the camera's custom slots: read and write
+  src/backup.rs        the camera's whole-settings backup: download and restore
   src/exif.rs          the details a camera writes into a photo (via craft-metadata)
   src/raf.rs           recognises a RAF and reads its preview (via craft-raw)
   src/busy.rs          finds which other program is holding the camera
@@ -245,7 +303,10 @@ crates/recipes/        recipes; no camera access, no user interface
   src/library.rs       the recipes folder and categories.txt
   src/from_photo.rs    the look a photo was shot with, read from the photo
   src/starters.rs      the recipes a new library starts with
-  src/text_import.rs   reads a recipe written out as plain text
+  src/text_import.rs   reads a recipe written out as plain text (English or German)
+  src/link.rs          reads a recipe from a web page's HTML
+  src/bodies.rs        what each camera body can do, and what a recipe loses on it
+  src/blob.rs          slots kept in the settings backup (older bodies, X-E5 dial)
 crates/app/            the window
   src/app.rs           title bar, the fixed screen, the Photos window, settings
   src/dock.rs          the list of panels
@@ -255,8 +316,15 @@ crates/app/            the window
   src/image_worker.rs  background thread that decodes pictures
   src/jpeg.rs          JPEG reading and writing (via craft-jpeg)
   src/resize.rs        making pictures smaller (via craft-develop)
-  src/photo.rs         stars, crop, the per-folder notes file, filter and sort
-  src/export.rs        how exported JPEGs are finished and named
+  src/photo.rs         stars, labels, marks, crop and perspective, filter and sort
+  src/xmp.rs           the XMP sidecar next to each photo
+  src/geometry.rs      finds how to level a photo and straighten its lines
+  src/fileops.rs       copying, moving and binning photos
+  src/export.rs        how exports are finished and named (JPEG, TIFF, HEIF, JPEG XL)
+  src/batchfile.rs     exports not yet finished, so a batch can be resumed
+  src/shortcuts.rs     keyboard shortcuts (with craft-keymap)
+  src/textdraw.rs      text drawn into pictures (cards, sheets)
+  src/tools/           the Tools menu's windows, one file each
   src/border.rs        the border around a photo
   src/orientation.rs   how a photo is turned (quarter turns and flips)
   src/samples.rs       recipe sample pictures
@@ -286,7 +354,10 @@ Every source file starts with a plain-language note on what it is for.
   (`licenses/craft-libs-LICENSE-MIT.txt`), and its copy of
   [egui](https://github.com/emilk/egui) (MIT OR Apache-2.0).
 - Inspired by [grawji](https://github.com/p5k369/grawji). No code from grawji
-  or rawji is used.
+  or rawji is used. The per-body feature table, the settings-backup
+  procedure, and the slot and dial layouts of the X100F, X-T3 and X-E5 that
+  grawji's author measured on real cameras are used as published facts, in
+  code of our own.
 
 FUJIFILM, X-T4 and X RAW STUDIO are trademarks of FUJIFILM Corporation, used
 here only to say what this software works with.

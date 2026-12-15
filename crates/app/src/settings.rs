@@ -51,6 +51,17 @@ pub struct Settings {
     pub flyout_timing: crate::flyouts::Timing,
     /// How big the interface is drawn.
     pub scale: crate::scale::Scale,
+    /// Memory-card import: on or off, where to, and what was imported.
+    pub card_import: crate::tools::cardimport::CardImportSettings,
+    /// Recipes on the number keys: "1" … "9" → recipe file name.
+    pub recipe_hotkeys: std::collections::BTreeMap<String, String>,
+    /// The note about the camera's warranty has been read.
+    pub warranty_noted: bool,
+    /// Keyboard shortcuts the user changed (craft-keymap).
+    #[serde(with = "craft_keymap::keymap::overrides_list")]
+    pub shortcuts: craft_keymap::Overrides,
+    /// Clipping marks on the photo.
+    pub zebras: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +88,11 @@ impl Default for Settings {
             system_title_bar: false,
             flyout_timing: Default::default(),
             scale: Default::default(),
+            card_import: Default::default(),
+            recipe_hotkeys: Default::default(),
+            warranty_noted: false,
+            shortcuts: Default::default(),
+            zebras: false,
         }
     }
 }

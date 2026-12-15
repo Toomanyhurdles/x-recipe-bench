@@ -70,6 +70,21 @@ impl Border {
     }
 }
 
+impl Border {
+    /// As [`add`](Self::add), for 16-bit pictures.
+    pub fn add_wide(self, image: image::ImageBuffer<image::Rgb<u16>, Vec<u16>>) -> image::ImageBuffer<image::Rgb<u16>, Vec<u16>> {
+        let b = self.pixels(image.width(), image.height());
+        if b == 0 {
+            return image;
+        }
+        let extra = (image.width().min(image.height()) as f32 * self.bottom_fraction()).round() as u32;
+        let colour = image::Rgb(self.color.map(|c| c as u16 * 257));
+        let mut out = image::ImageBuffer::from_pixel(image.width() + 2 * b, image.height() + 2 * b + extra, colour);
+        image::imageops::replace(&mut out, &image, b as i64, b as i64);
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

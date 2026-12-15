@@ -63,6 +63,34 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     if let Some(problem) = &state.slots.error {
         ui.colored_label(ui.visuals().warn_fg_color, problem);
     }
+    let model = match &state.camera {
+        crate::state::CameraStatus::Connected { model, .. } => model.clone(),
+        _ => String::new(),
+    };
+    // Bodies whose slots are written through the settings backup.
+    if xrp_recipes::blob::bank_layout(&model).is_some() {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!(
+                "The {model}'s slots are written through its settings backup. This is untested on this body: \
+                 a copy of all its settings is saved first, and please check the slot on the camera afterwards. \
+                 Only the slots' names can be read."
+            ),
+        );
+    }
+    // The X-E5's film-simulation dial positions.
+    if let (Some(layout), Some(job)) = (xrp_recipes::blob::dial_layout(&model), &job) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Film-simulation dial:");
+            for position in 1..=layout.positions as u16 {
+                let button = ui.add_enabled(!state.slots.busy, egui::Button::new(format!("Put on FS{position}")).small());
+                if button.on_hover_text("Untested: a copy of all the camera's settings is saved first.").clicked() {
+                    state.slots.busy = true;
+                    state.send_camera(CameraCommand::WriteDial { position, job: job.clone() });
+                }
+            }
+        });
+    }
     // The strip this panel sits in scrolls as a whole.
     ui.vertical(|ui| {
         if let Some(slots) = &state.slots.list {

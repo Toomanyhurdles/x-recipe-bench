@@ -140,6 +140,12 @@ pub struct Outcome {
 }
 
 impl Flyouts {
+    /// Pins the histogram beside the bar, or unpins it.
+    pub fn toggle_histogram(&mut self) {
+        self.pinned = if self.pinned == Some(Flyout::Histogram) { None } else { Some(Flyout::Histogram) };
+        self.close();
+    }
+
     pub fn close(&mut self) {
         if self.open.take().is_some() {
             self.closed = true;

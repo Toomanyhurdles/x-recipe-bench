@@ -3,7 +3,7 @@
 //! recipe, for comparing looks. Clicking a copy makes it the one that the
 //! recipe picker and the Editor change.
 
-use super::{hint, paint_fitted_with_border, View};
+use super::{hint, paint_fitted_with_border, Painted, View};
 use crate::state::{AppState, Slot};
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
@@ -41,7 +41,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         if this.clicked {
             clicked = Some(index);
         }
-        if this.zoom != 1.0 || this.pan != Vec2::ZERO || this.reset {
+        if this.zoom != 1.0 || this.pan != Vec2::ZERO || this.reset || this.pan_to.is_some() {
             touch = this;
         }
         if index == state.active_copy {
@@ -55,12 +55,24 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     if touch.reset {
         state.zoom = 1.0;
     }
-    state.zoom = (state.zoom * touch.zoom).clamp(1.0, 16.0);
+    state.zoom = (state.zoom * touch.zoom).clamp(1.0, max_zoom(ui, state));
     state.pan += touch.pan;
+    if let Some(to) = touch.pan_to {
+        state.pan = to;
+    }
     if state.zoom <= 1.0 {
         state.pan = Vec2::ZERO;
     }
     state.pan = state.pan.clamp(Vec2::splat(-0.5), Vec2::splat(0.5));
+}
+
+/// The most the photo can be zoomed in: 800%, eight screen pixels to a
+/// pixel of the developed picture (and never less than 16 times the fit).
+fn max_zoom(ui: &Ui, state: &AppState) -> f32 {
+    match state.fit_scale {
+        Some(fit) if fit > 0.0 => (8.0 / (fit * ui.ctx().pixels_per_point())).max(16.0),
+        _ => 16.0,
+    }
 }
 
 /// What the mouse did on one copy this frame.
@@ -75,11 +87,13 @@ struct Touch {
     reset: bool,
     /// Screen points per pixel of the photo at zoom 1, if a photo was drawn.
     fit: Option<f32>,
+    /// Set the position to this (from the navigator).
+    pan_to: Option<Vec2>,
 }
 
 impl Default for Touch {
     fn default() -> Self {
-        Touch { clicked: false, zoom: 1.0, pan: Vec2::ZERO, reset: false, fit: None }
+        Touch { clicked: false, zoom: 1.0, pan: Vec2::ZERO, reset: false, fit: None, pan_to: None }
     }
 }
 
@@ -223,6 +237,7 @@ fn toolbar_group(ui: &mut Ui, state: &mut AppState, key: &crate::events::Preview
             if let Some(stars) = super::crop::stars_row(ui, state.stars_of(&key.raf)) {
                 state.set_stars(&key.raf, stars);
             }
+            marks_row(ui, state, &key.raf);
         }
         _ => {
             if ui
@@ -253,6 +268,43 @@ fn toolbar_group(ui: &mut Ui, state: &mut AppState, key: &crate::events::Preview
     }
 }
 
+/// The photo's colour label, reject and export marks, and its own exposure.
+pub fn marks_row(ui: &mut Ui, state: &mut AppState, raf: &std::path::Path) {
+    let note = state.note_of(raf);
+    ui.spacing_mut().item_spacing.x = 3.0;
+    for label in crate::photo::Label::ALL {
+        let [r, g, b] = label.rgb();
+        let on = note.label == Some(label);
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::click());
+        let colour = Color32::from_rgb(r, g, b);
+        if on {
+            ui.painter().circle_filled(rect.center(), 6.0, colour);
+            ui.painter().circle_stroke(rect.center(), 6.5, Stroke::new(1.5, ui.visuals().text_color()));
+        } else {
+            ui.painter().circle_stroke(rect.center(), 5.0, Stroke::new(1.5, colour));
+        }
+        if response.on_hover_text(format!("{} label", label.name())).clicked() {
+            state.toggle_label(raf, label);
+        }
+    }
+    ui.add_space(4.0);
+    if ui.selectable_label(note.rejected, "✕").on_hover_text("Reject (X)").clicked() {
+        state.change_marks(raf, |m| m.rejected = !m.rejected);
+    }
+    if ui.selectable_label(note.export_mark, "⇪").on_hover_text("Mark for export (E): File → Batch export can export just the marked photos.").clicked() {
+        state.change_marks(raf, |m| m.export_mark = !m.export_mark);
+    }
+    ui.add_space(4.0);
+    if ui.small_button("−").on_hover_text("This photo's own exposure: ⅓ stop darker ([)").clicked() {
+        state.nudge_exposure(raf, -1);
+    }
+    let text = if note.exposure_thirds == 0 { "±0".to_string() } else { xrp_recipes::settings::exposure_label(note.exposure_thirds).replace(" EV", "") };
+    ui.label(text).on_hover_text("This photo's own exposure, on top of any recipe's. Every look of the photo gets it, and exports too.");
+    if ui.small_button("+").on_hover_text("⅓ stop brighter (])").clicked() {
+        state.nudge_exposure(raf, 1);
+    }
+}
+
 /// Draws one copy of the photo in `cell`, with its label, and reports what
 /// the mouse did there: click to highlight, wheel to zoom, drag to move
 /// around, double-click to see the whole photo again.
@@ -276,25 +328,45 @@ fn copy(ui: &mut Ui, state: &AppState, index: usize, cell: Rect) -> Touch {
     touch.reset = response.double_clicked();
 
     // The camera's version if it has been made, otherwise the picture stored
-    // in the file, which shows the original look.
+    // in the file, which shows the original look. While the peek key is
+    // held, the original; for RAW+JPEG shots it can be the camera's JPEG.
     let developed = state.developed_for(&key);
-    match developed {
-        Some(texture) => touch.fit = paint_fitted_with_border(ui, picture, texture, orientation, crop, state.border, view),
-        None => match &state.embedded {
-            Some((path, Slot::Ready(texture))) if path == &key.raf => {
-                touch.fit = paint_fitted_with_border(ui, picture, texture, orientation, crop, state.border, view)
+    let original = original_texture(state, &key.raf);
+    let showing_developed = developed.is_some() && !(state.peek && index == state.active_copy) && !(key.recipe.is_none() && state.camera_jpeg_view && camera_jpeg(state, &key.raf).is_some());
+    let shown = if showing_developed { developed } else { original };
+    let overlay = state.zebras.then(|| {
+        if showing_developed {
+            state.clipping_for(&key)
+        } else {
+            state.clipping_for(&crate::state::AppState::embedded_key(&key.raf))
+        }
+    }).flatten();
+    let mut painted: Option<Painted> = None;
+    match shown {
+        Some(texture) => painted = paint_fitted_with_border(ui, picture, texture, orientation, crop, state.border, view, overlay),
+        None => {
+            if let Some((path, Slot::Missing)) = &state.embedded {
+                if path == &key.raf {
+                    ui.painter().text(
+                        picture.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "This file has no embedded preview.",
+                        egui::FontId::proportional(14.0),
+                        ui.visuals().weak_text_color(),
+                    );
+                }
             }
-            Some((path, Slot::Missing)) if path == &key.raf => {
-                ui.painter().text(
-                    picture.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "This file has no embedded preview.",
-                    egui::FontId::proportional(14.0),
-                    ui.visuals().weak_text_color(),
-                );
-            }
-            _ => {}
-        },
+        }
+    }
+    touch.fit = painted.map(|p| p.fit);
+    if state.peek && index == state.active_copy {
+        label_top(ui, cell, "Original (peek)");
+    }
+    // The navigator: where the zoomed view is, on a small copy of the photo.
+    if let (Some(p), Some(texture), true) = (painted, shown, state.zoom > 1.0 && index == state.active_copy) {
+        if let Some(to) = navigator(ui, cell, texture, orientation, crop, state, p, picture) {
+            touch.pan_to = Some(to);
+        }
     }
 
     // The label: which recipe is on this copy, and what state it is in.
@@ -337,6 +409,72 @@ fn copy(ui: &mut Ui, state: &AppState, index: usize, cell: Rect) -> Touch {
     }
     touch.clicked = response.clicked();
     touch
+}
+
+/// The picture of the original look: the camera's JPEG of a RAW+JPEG shot
+/// when that is asked for and ready, otherwise the embedded picture.
+fn original_texture<'a>(state: &'a AppState, raf: &std::path::Path) -> Option<&'a egui::TextureHandle> {
+    if state.camera_jpeg_view {
+        if let Some(t) = camera_jpeg(state, raf) {
+            return Some(t);
+        }
+    }
+    match &state.embedded {
+        Some((path, Slot::Ready(texture))) if path == raf => Some(texture),
+        _ => None,
+    }
+}
+
+fn camera_jpeg<'a>(state: &'a AppState, raf: &std::path::Path) -> Option<&'a egui::TextureHandle> {
+    match &state.camera_jpeg {
+        Some((path, Slot::Ready(texture))) if path == raf => Some(texture),
+        _ => None,
+    }
+}
+
+/// A small copy of the photo in the corner with a frame where the zoomed
+/// view is; clicking or dragging on it moves the view there. Returns the
+/// new position, if it was moved.
+#[allow(clippy::too_many_arguments)]
+fn navigator(
+    ui: &mut Ui,
+    cell: Rect,
+    texture: &egui::TextureHandle,
+    orientation: crate::orientation::Orientation,
+    crop: Option<crate::photo::Crop>,
+    state: &AppState,
+    painted: Painted,
+    picture: Rect,
+) -> Option<Vec2> {
+    let photo = painted.shown;
+    if photo.x <= 0.0 || photo.y <= 0.0 {
+        return None;
+    }
+    let side = 150.0f32.min(cell.width() * 0.3);
+    let size = if photo.x >= photo.y { Vec2::new(side, side * photo.y / photo.x) } else { Vec2::new(side * photo.x / photo.y, side) };
+    let area = Rect::from_min_size(cell.right_bottom() - size - Vec2::splat(12.0), size);
+    ui.painter().rect_filled(area.expand(3.0), 3.0, Color32::from_black_alpha(200));
+    super::paint_fitted_with_border(ui, area, texture, orientation, crop, crate::border::Border::default(), View::default(), None);
+    // The part shown: the cell's size over the zoomed photo's, centred where the view looks.
+    let ratio = picture.size() / photo;
+    let centre = Vec2::splat(0.5) - state.pan * ratio;
+    let half = (ratio / state.zoom * 0.5).min(Vec2::splat(0.5));
+    let frame = Rect::from_min_max(area.min + (centre - half) * area.size(), area.min + (centre + half) * area.size()).intersect(area);
+    ui.painter().rect_stroke(frame, 1.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Middle);
+    let response = ui.interact(area, egui::Id::unique("preview_navigator"), Sense::click_and_drag());
+    let at = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged())?;
+    let fraction = (at - area.min) / area.size();
+    Some((Vec2::splat(0.5) - fraction) / ratio)
+}
+
+/// A small text plate at the top of a copy.
+fn label_top(ui: &Ui, cell: Rect, text: &str) {
+    let font = egui::FontId::proportional(12.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, Color32::from_gray(240));
+    let padding = Vec2::new(7.0, 3.0);
+    let plate = Rect::from_min_size(egui::pos2(cell.left() + 10.0, cell.top() + 10.0), galley.size() + padding * 2.0);
+    ui.painter().rect_filled(plate, 4.0, Color32::from_black_alpha(190));
+    ui.painter().galley(plate.min + padding, galley, Color32::from_gray(240));
 }
 
 /// A small text plate in the lower left corner of a copy.

@@ -19,6 +19,8 @@ project is run. Keep it current when something here changes.
   wherever a crate there does the job (see the README section on it).
 - Releases on GitHub are published by the owner on the web; CI attaches the
   AppImage and the experimental Windows `.exe` to a release tagged `v*`.
+- Some builds are not to be pushed to GitHub: the owner says so ("just give
+  me the download"). 0.23.0 was delivered that way.
 
 ## Names used in conversation
 
@@ -49,7 +51,23 @@ project is run. Keep it current when something here changes.
   the app connects at startup; later connections show the "Free the camera
   and connect" button.
 - Star filter shows exactly the chosen number of stars, not "that many and up".
-- Stars, crops and turns are kept in one `X Recipe Bench.json` per photo folder.
+- Per-photo notes (stars, colour label, reject, export mark, crop and
+  perspective, turn, own exposure) are kept in an XMP sidecar next to each
+  RAF (`DSCF1234.xmp`, the Lightroom/digiKam convention). Stars and labels
+  use the standard fields; another program's sidecar is only added to.
+  The old per-folder `X Recipe Bench.json` is read once and its notes moved.
+- The Photos flyout's thumbnail grid stays as it is: marks show as small
+  badges only on photos that have them; labels, marks and file operations
+  are in the right-click menu. No folder tree and no filmstrip (owner's call).
+- Keyboard shortcuts come from craft-keymap and are editable (Help →
+  Keyboard shortcuts). Defaults: 0–5 stars, F6–F10 labels, X reject,
+  E export mark, [ ] exposure, C crop, D develop, \ peek (hold), Z clipping,
+  J camera JPEG, H histogram, Ctrl+1–9 recipes on keys.
+- The warranty note (Fuji X Weekly, June 2026) shows once at first connect
+  and is in the README. Developing RAFs from other bodies ("transplant") was
+  deliberately left out.
+- The X100F/X-T3 family slot writing and the X-E5 dial positions use layout
+  facts measured by grawji's author; they are marked untested in the app.
 - Recipe sample pictures are off by default (they need the camera once per
   recipe).
 
@@ -72,8 +90,12 @@ Windows build (compiles and passes tests in CI; never run on a real PC).
 
 - `cargo test --workspace` runs everything, including tests against a
   simulated camera (`crates/camera/src/sim.rs`).
-- `XRP_SIMULATED_CAMERA=1` runs the app with the simulated camera. It cannot
-  develop real pictures, so previews show "failed" there; that is expected.
+- `XRP_SIMULATED_CAMERA=1` runs the app with the simulated camera. On its
+  own it cannot develop real pictures, so previews show "failed"; with
+  `XRP_SIMULATED_PICTURES=1` as well, it answers every develop with the
+  uploaded RAF's preview JPEG, so the Tools can be tried end to end.
+- `XRB_TEST_SAVE_DIR`, `XRB_TEST_EDITED` and `XRB_TEST_CARDS` let tests skip
+  the tools' file dialogs and pretend a memory card is in.
 - `XRP_RECIPES_DIR`, `XDG_CONFIG_HOME` / `X_RECIPE_BENCH_CONFIG_DIR` and
   `XRP_BATCH_DEST` point the app at test folders and skip the batch folder
   dialog.
@@ -87,7 +109,8 @@ Windows build (compiles and passes tests in CI; never run on a real PC).
 
 ## Ideas raised but not built
 
-Compare slider; upload a set of slots at once; snap highlight while dragging;
+Compare slider; snap highlight while dragging; RAFs from other bodies
+("transplant", declined); folder tree and filmstrip (declined);
 other camera bodies; an on-computer approximation of the film simulations,
 calibrated against the camera (discussed at length: possible for colour and
 tone, approximate for grain, clarity and sharpening).

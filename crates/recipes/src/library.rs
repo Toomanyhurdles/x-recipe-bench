@@ -426,6 +426,29 @@ impl Library {
 }
 
 /// Every recipe file under `folder`, at any depth (within reason).
+/// X RAW Studio's recipe files: `.FP1`, and `.FP2`/`.FP3` from its newer
+/// versions, which use the same layout. Imported ones are saved as `.FP1`.
+pub fn is_importable(path: &Path) -> bool {
+    path.extension()
+        .map(|x| ["fp1", "fp2", "fp3"].iter().any(|e| x.to_string_lossy().eq_ignore_ascii_case(e)))
+        .unwrap_or(false)
+}
+
+/// Groups of recipes that give exactly the same look, whatever their
+/// names (each group has two or more file names).
+pub fn duplicate_groups(recipes: &[RecipeEntry]) -> Vec<Vec<String>> {
+    let mut groups: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for entry in recipes {
+        if entry.recipe.is_err() {
+            continue;
+        }
+        let mut look = entry.settings.clone();
+        look.not_understood.clear();
+        groups.entry(format!("{look:?}")).or_default().push(entry.file_name.clone());
+    }
+    groups.into_values().filter(|g| g.len() > 1).collect()
+}
+
 fn collect_recipe_files(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > 12 {
         return;
@@ -436,7 +459,7 @@ fn collect_recipe_files(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     for path in entries {
         if path.is_dir() {
             collect_recipe_files(&path, depth + 1, out);
-        } else if path.extension().map(|x| x.to_string_lossy().eq_ignore_ascii_case("fp1")).unwrap_or(false) {
+        } else if is_importable(&path) {
             out.push(path);
         }
     }

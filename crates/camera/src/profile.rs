@@ -16,6 +16,10 @@ const HOST_WRITE_LEN: usize = 629;
 
 /// Positions of settings in the table.
 pub mod cell {
+    /// The file the camera makes: see [`super::output`].
+    pub const FILE_TYPE: usize = 2;
+    /// JPEG quality: 2 = fine, 3 = normal.
+    pub const IMAGE_QUALITY: usize = 4;
     pub const EXPOSURE_BIAS: usize = 5;
     pub const DYNAMIC_RANGE: usize = 6;
     pub const FILM_SIMULATION: usize = 8;
@@ -39,6 +43,16 @@ pub mod cell {
     pub const COLOR_CHROME_BLUE: usize = 25;
     pub const MONO_MAGENTA_GREEN: usize = 26;
     pub const CLARITY: usize = 27;
+}
+
+/// Codes for [`cell::FILE_TYPE`]: what kind of file a conversion makes.
+/// TIFF needs a body that can make it (X-T4 and newer X-Processor 4
+/// bodies, the GFX); HEIF needs an X-Processor 5 body.
+pub mod output {
+    pub const JPEG: i32 = 0x07;
+    pub const TIFF_8: i32 = 0x09;
+    pub const TIFF_16: i32 = 0x0B;
+    pub const HEIF: i32 = 0x12;
 }
 
 #[derive(Debug, Clone, PartialEq)]

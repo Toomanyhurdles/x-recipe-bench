@@ -20,12 +20,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod batchfile;
 mod border;
 mod camera_worker;
 mod chrome;
 mod dock;
 mod events;
 mod export;
+mod fileops;
+mod geometry;
 mod flyouts;
 mod histogram;
 mod image_worker;
@@ -39,10 +42,14 @@ mod photo;
 mod samples;
 mod pointer;
 mod settings;
+mod shortcuts;
 mod slots;
 mod state;
+mod textdraw;
 mod theme;
+mod tools;
 mod windows;
+mod xmp;
 
 pub const APP_NAME: &str = "X Recipe Bench";
 pub const APP_ID: &str = "x-recipe-bench";

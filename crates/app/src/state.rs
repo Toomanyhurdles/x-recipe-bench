@@ -86,6 +86,8 @@ pub struct BatchState {
     pub open: bool,
     /// Every photo in the folder, not only the selected one.
     pub all_photos: bool,
+    /// Only the photos marked for export (with `all_photos`).
+    pub marked_only: bool,
     pub looks: BatchLooks,
     /// How many exports the running batch started with.
     pub total: usize,
@@ -246,6 +248,33 @@ pub struct AppState {
     /// Stars (1–5) and crops of photos in the open folder.
     pub stars: HashMap<PathBuf, u8>,
     pub crops: HashMap<PathBuf, Crop>,
+    /// Colour labels, reject and export marks, and each photo's own
+    /// exposure (only those fields of each note are used here).
+    pub marks: HashMap<PathBuf, PhotoNote>,
+    /// Each photo's notes as last written to its sidecar, so only changed
+    /// sidecars are written.
+    pub saved_notes: HashMap<PathBuf, PhotoNote>,
+    /// Photo files moved to the bin, newest last, for "Undo".
+    pub trashed: Vec<crate::fileops::Trashed>,
+    /// While the peek key is held: show the camera's own picture instead
+    /// of the developed one.
+    pub peek: bool,
+    /// Mark clipped highlights (red) and crushed shadows (blue) on the photo.
+    pub zebras: bool,
+    /// The clipping marks of developed previews and of the embedded
+    /// picture, by preview key (the embedded one under a key with no recipe
+    /// and variant `u64::MAX`).
+    pub clipping: Vec<(PreviewKey, TextureHandle)>,
+    /// The selected photo's embedded picture as pixels (for auto-level and
+    /// perspective), upright as the camera recorded.
+    pub embedded_pixels: Option<(PathBuf, std::sync::Arc<image::RgbImage>)>,
+    /// Show the JPEG a RAW+JPEG shot left beside its RAF as the original look.
+    pub camera_jpeg_view: bool,
+    pub camera_jpeg: Option<(PathBuf, Slot)>,
+    /// Recipes on the number keys: hotkey (1–9) → recipe file name.
+    pub recipe_hotkeys: std::collections::BTreeMap<u8, String>,
+    /// The memory-card import's settings.
+    pub card_import: crate::tools::cardimport::CardImportSettings,
     /// Shooting details of the photos in the open folder, as they are read.
     pub facts: HashMap<PathBuf, Facts>,
     /// Which photos Browse shows, and in what order.
@@ -296,6 +325,13 @@ pub enum Asked {
     RecipeExportFolder,
     BatchFolder,
     ExportDest { raf: PathBuf, recipe: Option<crate::camera_worker::RecipeJob>, finish: crate::export::Finish },
+    Tool { owner: crate::tools::Owner, purpose: crate::tools::Purpose },
+    /// Where to save the camera's settings.
+    CameraSettingsSave,
+    /// Which saved settings to put back on the camera.
+    CameraSettingsRestore,
+    /// Where to copy or move a photo (`keep` = copy).
+    PhotoTo { raf: PathBuf, keep: bool },
 }
 
 impl AppState {
@@ -338,35 +374,40 @@ impl AppState {
             .unwrap_or_default();
         files.sort();
         self.log(format!("Opened {} ({} RAF files).", folder.display(), files.len()));
-        // The folder's notes: stars, crops, turns.
+        // The photos' notes: from each photo's sidecar; for photos without
+        // one, from the folder file earlier versions wrote, or from the
+        // app's settings if the folder could not be written to.
         self.stars.clear();
         self.crops.clear();
+        self.marks.clear();
+        self.saved_notes.clear();
         self.facts.clear();
         self.crop_edit = None;
         self.folder_writable = true;
-        let note_all = |path: PathBuf, note: &PhotoNote, state: &mut AppState| {
-            if note.stars > 0 {
-                state.stars.insert(path.clone(), note.stars.min(5));
+        let legacy = FolderNotes::load(&folder);
+        let mut migrate = false;
+        for file in &files {
+            let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let kept = self.kept_notes.get(&file.to_string_lossy().to_string()).copied();
+            let note = match crate::xmp::read(file) {
+                Some(note) => {
+                    self.saved_notes.insert(file.clone(), note);
+                    Some(note)
+                }
+                None => {
+                    let older = legacy.photos.get(&name).copied().filter(|n| !n.is_empty());
+                    migrate |= older.is_some();
+                    older
+                }
+            };
+            // Notes kept in the settings are newer than anything in the folder.
+            if let Some(note) = kept.or(note) {
+                self.take_note(file, note);
             }
-            if let Some(crop) = note.crop {
-                state.crops.insert(path.clone(), crop);
-            }
-            if !note.orientation.is_identity() {
-                state.orientations.insert(path, note.orientation);
-            }
-        };
-        for (name, note) in &FolderNotes::load(&folder).photos {
-            note_all(folder.join(name), note, self);
         }
-        // Notes kept in the settings because the folder could not be written to.
-        for (path, note) in self.kept_notes.clone() {
-            let path = PathBuf::from(path);
-            if path.parent() == Some(folder.as_path()) {
-                note_all(path, &note, self);
-            }
-        }
-        // Turns remembered by earlier versions move into the folder's file.
-        self.notes_dirty = files.iter().any(|f| self.orientations.contains_key(f));
+        // Turns remembered by earlier versions (and notes from the folder
+        // file) move into sidecars.
+        self.notes_dirty = migrate || files.iter().any(|f| self.orientations.contains_key(f));
 
         // Read every photo's details in the background, for filters and sorting.
         let (events, list) = (self.events.clone(), files.clone());
@@ -384,6 +425,58 @@ impl AppState {
         self.selected = None;
         self.info = None;
         self.embedded = None;
+    }
+
+    /// Puts a note's parts where the app keeps them.
+    fn take_note(&mut self, file: &Path, note: PhotoNote) {
+        if note.stars > 0 {
+            self.stars.insert(file.to_path_buf(), note.stars.min(5));
+        }
+        if let Some(crop) = note.crop.filter(|c| !c.is_none()) {
+            self.crops.insert(file.to_path_buf(), crop);
+        }
+        if !note.orientation.is_identity() {
+            self.orientations.insert(file.to_path_buf(), note.orientation);
+        }
+        let marks = PhotoNote {
+            label: note.label,
+            rejected: note.rejected,
+            export_mark: note.export_mark,
+            exposure_thirds: note.exposure_thirds,
+            ..Default::default()
+        };
+        if !marks.is_empty() {
+            self.marks.insert(file.to_path_buf(), marks);
+        }
+    }
+
+    /// Everything noted about a photo.
+    pub fn note_of(&self, raf: &Path) -> PhotoNote {
+        let marks = self.marks.get(raf).copied().unwrap_or_default();
+        PhotoNote {
+            stars: self.stars_of(raf),
+            crop: self.crop_of(raf),
+            orientation: self.orientation_of(raf),
+            ..marks
+        }
+    }
+
+    /// Changes a photo's label, reject or export mark, or exposure.
+    pub fn change_marks(&mut self, raf: &Path, change: impl FnOnce(&mut PhotoNote)) {
+        let mut marks = self.marks.get(raf).copied().unwrap_or_default();
+        change(&mut marks);
+        marks.exposure_thirds = marks.exposure_thirds.clamp(-9, 9);
+        if marks.is_empty() {
+            self.marks.remove(raf);
+        } else {
+            self.marks.insert(raf.to_path_buf(), marks);
+        }
+        self.notes_dirty = true;
+    }
+
+    /// A photo's own exposure change, in thirds of a stop.
+    pub fn exposure_of(&self, raf: &Path) -> i32 {
+        self.marks.get(raf).map(|m| m.exposure_thirds).unwrap_or(0)
     }
 
     pub fn stars_of(&self, raf: &Path) -> u8 {
@@ -414,42 +507,50 @@ impl AppState {
 
     /// The photos Browse shows, filtered and in order.
     pub fn visible_files(&self) -> Vec<PathBuf> {
-        self.filter.apply(&self.files, |p| self.stars_of(p), &self.facts)
+        self.filter.apply(&self.files, |p| self.note_of(p), &self.facts)
     }
 
-    /// Writes the open folder's notes file. If the folder cannot be written
-    /// to, the notes are kept for the app's settings instead.
+    /// Writes the sidecars of photos whose notes changed. If the folder
+    /// cannot be written to, the notes are kept in the app's settings.
     pub fn save_notes(&mut self) {
         self.notes_dirty = false;
         let Some(folder) = self.folder.clone() else { return };
-        let mut notes = FolderNotes::default();
-        for file in &self.files {
-            let note = PhotoNote {
-                stars: self.stars_of(file),
-                crop: self.crop_of(file),
-                orientation: self.orientation_of(file),
-            };
-            if let Some(name) = file.file_name() {
-                notes.photos.insert(name.to_string_lossy().to_string(), note);
+        let mut problem = None;
+        for file in self.files.clone() {
+            let note = self.note_of(&file);
+            let key = file.to_string_lossy().to_string();
+            if self.saved_notes.get(&file).copied().unwrap_or_default() == note && !self.kept_notes.contains_key(&key) {
+                continue;
             }
-        }
-        let in_folder = |path: &String| Path::new(path).parent() == Some(folder.as_path());
-        match notes.save(&folder) {
-            Ok(()) => {
-                self.folder_writable = true;
-                self.kept_notes.retain(|path, _| !in_folder(path));
-            }
-            Err(problem) => {
-                if self.folder_writable {
-                    self.log(format!("{problem} Stars, crops and turns for this folder are kept in the app's settings instead."));
+            match crate::xmp::write(&file, &note) {
+                Ok(()) => {
+                    self.saved_notes.insert(file.clone(), note);
+                    self.kept_notes.remove(&key);
                 }
-                self.folder_writable = false;
-                self.kept_notes.retain(|path, _| !in_folder(path));
-                for (name, note) in notes.photos {
-                    if !note.is_empty() {
-                        self.kept_notes.insert(folder.join(name).to_string_lossy().to_string(), note);
+                Err(why) => {
+                    problem.get_or_insert(why);
+                    if note.is_empty() {
+                        self.kept_notes.remove(&key);
+                    } else {
+                        self.kept_notes.insert(key, note);
                     }
                 }
+            }
+        }
+        match problem {
+            None => {
+                self.folder_writable = true;
+                // Everything is in sidecars now: the old folder file can go.
+                let legacy = folder.join(crate::photo::FOLDER_FILE);
+                if legacy.exists() && std::fs::remove_file(&legacy).is_ok() {
+                    self.log("Moved this folder's stars, crops and turns into a sidecar beside each photo.");
+                }
+            }
+            Some(why) => {
+                if self.folder_writable {
+                    self.log(format!("{why} Notes for photos in this folder are kept in the app's settings instead."));
+                }
+                self.folder_writable = false;
             }
         }
     }
@@ -488,6 +589,8 @@ impl AppState {
             exif,
         });
         self.embedded = Some((raf.to_path_buf(), Slot::Loading));
+        self.embedded_pixels = None;
+        self.camera_jpeg = None;
         let _ = self.image_tx.send(ImageRequest { raf: raf.to_path_buf(), kind: EmbeddedKind::Large });
         if self.develop_on_select {
             self.request_preview();
@@ -565,14 +668,36 @@ impl AppState {
     /// which are its recipe's unless they have been changed. `None` = original.
     pub fn job_of(&self, index: usize) -> Option<RecipeJob> {
         let look = self.look_of(index);
-        if look.recipe.is_none() && look.settings.is_empty() {
-            return None;
+        let job = if look.recipe.is_none() && look.settings.is_empty() {
+            None
+        } else {
+            Some(RecipeJob {
+                file_name: look.recipe.clone().unwrap_or_else(|| NEW_RECIPE.to_string()),
+                name: self.look_name_of(index),
+                settings: look.settings,
+            })
+        };
+        match &self.selected {
+            Some(raf) => self.with_photo_exposure(job, raf),
+            None => job,
         }
-        Some(RecipeJob {
-            file_name: look.recipe.clone().unwrap_or_else(|| NEW_RECIPE.to_string()),
-            name: self.look_name_of(index),
-            settings: look.settings,
-        })
+    }
+
+    /// A look with the photo's own exposure change added to the recipe's.
+    /// The original look of a photo with its own exposure becomes a look
+    /// that changes only the exposure.
+    pub fn with_photo_exposure(&self, job: Option<RecipeJob>, raf: &Path) -> Option<RecipeJob> {
+        let extra = self.exposure_of(raf);
+        if extra == 0 {
+            return job;
+        }
+        let mut job = job.unwrap_or_else(|| RecipeJob {
+            file_name: ORIGINAL.to_string(),
+            name: ORIGINAL.to_string(),
+            settings: Settings::default(),
+        });
+        job.settings.exposure_thirds = Some((job.settings.exposure_thirds.unwrap_or(0) + extra).clamp(-9, 9));
+        Some(job)
     }
 
     /// The recipe the active copy is developed with.
@@ -648,6 +773,81 @@ impl AppState {
         }
     }
 
+    /// The key under which the embedded picture's clipping marks are kept.
+    pub fn embedded_key(raf: &Path) -> PreviewKey {
+        PreviewKey { raf: raf.to_path_buf(), recipe: None, variant: u64::MAX }
+    }
+
+    pub fn store_clipping(&mut self, key: PreviewKey, texture: TextureHandle) {
+        self.clipping.retain(|(k, _)| k != &key);
+        self.clipping.push((key, texture));
+        if self.clipping.len() > DEVELOPED_CACHE + 2 {
+            drop(self.clipping.remove(0));
+        }
+    }
+
+    pub fn clipping_for(&self, key: &PreviewKey) -> Option<&TextureHandle> {
+        self.clipping.iter().find(|(k, _)| k == key).map(|(_, t)| t)
+    }
+
+    /// A photo that left the folder (moved or binned): out of the lists.
+    pub fn forget_photo(&mut self, raf: &Path) {
+        self.files.retain(|f| f != raf);
+        self.thumbnails.remove(raf);
+        self.stars.remove(raf);
+        self.crops.remove(raf);
+        self.marks.remove(raf);
+        self.saved_notes.remove(raf);
+        if self.selected.as_deref() == Some(raf) {
+            self.selected = None;
+            self.info = None;
+            self.embedded = None;
+        }
+    }
+
+    /// Changes the colour label: the same label again takes it off.
+    pub fn toggle_label(&mut self, raf: &Path, label: crate::photo::Label) {
+        self.change_marks(raf, |m| m.label = if m.label == Some(label) { None } else { Some(label) });
+    }
+
+    /// Changes the photo's own exposure by `thirds` and develops it again.
+    pub fn nudge_exposure(&mut self, raf: &Path, thirds: i32) {
+        self.change_marks(raf, |m| m.exposure_thirds += thirds);
+        if self.develop_on_select {
+            self.request_preview();
+        }
+    }
+
+    /// Sends a photo (and its sidecar and camera JPEG) to the bin.
+    pub fn trash_photo(&mut self, raf: &Path) {
+        match crate::fileops::trash(raf) {
+            Ok(trashed) => {
+                self.log(format!("Moved {} to the bin (File → Undo can take it back).", raf.display()));
+                self.trashed.push(trashed);
+                self.forget_photo(raf);
+            }
+            Err(e) => self.log(e),
+        }
+    }
+
+    /// Takes the last photo sent to the bin back out.
+    pub fn untrash_last(&mut self) {
+        let Some(trashed) = self.trashed.pop() else { return };
+        match crate::fileops::untrash(&trashed) {
+            Ok(()) => {
+                self.log(format!("Took {} back out of the bin.", trashed.files[0].display()));
+                if let Some(folder) = self.folder.clone() {
+                    let selected = self.selected.clone();
+                    self.open_folder(folder);
+                    if let Some(s) = selected {
+                        self.select(&s);
+                    }
+                }
+            }
+            Err(e) => self.log(e),
+        }
+    }
+
     pub fn store_developed(&mut self, key: PreviewKey, texture: TextureHandle) {
         self.developed.retain(|(k, _)| k != &key);
         self.developed.push((key, texture));
@@ -664,7 +864,9 @@ impl AppState {
 
     /// Asks which recipe files to import. Several can be chosen at once.
     pub fn pick_recipes_to_import(&mut self) {
-        let dialog = FileDialog::open_many().title("Import recipe files").filter("X RAW Studio recipes", &["FP1", "fp1"]);
+        let dialog = FileDialog::open_many()
+            .title("Import recipe files")
+            .filter("X RAW Studio recipes", &["FP1", "fp1", "FP2", "fp2", "FP3", "fp3"]);
         self.dialogs.ask(dialog, Asked::RecipesToImport);
     }
 
@@ -819,11 +1021,19 @@ impl AppState {
 
     /// What is done to an export of `raf` after the camera has made it.
     pub fn finish_for(&self, raf: &Path) -> crate::export::Finish {
+        let note = self.note_of(raf);
         crate::export::Finish {
             orientation: self.orientation_of(raf),
             crop: self.crop_of(raf),
             border: self.border,
             options: self.export.clone(),
+            meta: crate::export::Meta {
+                artist: self.export.artist.trim().to_string(),
+                copyright: self.export.copyright.trim().to_string(),
+                recipe: None,
+                stars: if self.export.describe { note.stars } else { 0 },
+                label: if self.export.describe { note.label } else { None },
+            },
         }
     }
 
@@ -847,7 +1057,9 @@ impl AppState {
 
     /// The photos a batch export would cover.
     pub fn batch_photos(&self) -> Vec<PathBuf> {
-        if self.batch.all_photos {
+        if self.batch.all_photos && self.batch.marked_only {
+            self.files.iter().filter(|f| self.note_of(f).export_mark).cloned().collect()
+        } else if self.batch.all_photos {
             self.visible_files()
         } else {
             self.selected.clone().into_iter().collect()
@@ -871,32 +1083,57 @@ impl AppState {
     /// there are never replaced: a number is added to the name instead.
     pub fn start_batch(&mut self, dest: &Path) {
         let (photos, looks) = (self.batch_photos(), self.batch_looks());
+        // The looks carry the highlighted photo's own exposure; take it out
+        // so each photo in the batch gets its own instead.
+        let own = self.selected.as_ref().map(|s| self.exposure_of(s)).unwrap_or(0);
+        let looks: Vec<Option<RecipeJob>> = looks
+            .into_iter()
+            .map(|look| {
+                look.map(|mut job| {
+                    job.settings.exposure_thirds = job.settings.exposure_thirds.map(|e| e - own).filter(|e| *e != 0);
+                    job
+                })
+                .filter(|job| !(job.file_name == ORIGINAL && job.settings.is_empty()))
+            })
+            .collect();
+        let queued = self.queue_exports(&photos, &looks, dest);
+        self.batch.total = queued;
+        self.batch.running = queued > 0;
+    }
+
+    /// Queues an export of each photo with each look (and the photo's own
+    /// exposure) into `dest`, made if needed. Returns how many were queued.
+    pub fn queue_exports(&mut self, photos: &[PathBuf], looks: &[Option<RecipeJob>], dest: &Path) -> usize {
+        if let Err(e) = std::fs::create_dir_all(dest) {
+            self.log(format!("Could not make {}: {e}", dest.display()));
+            return 0;
+        }
         let mut taken: Vec<PathBuf> = Vec::new();
         let mut queued = 0;
-        for raf in &photos {
+        let extension = self.export.format.extension();
+        let mut unfinished = crate::batchfile::Unfinished::load();
+        for raf in photos {
             let stem = raf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "photo".into());
-            for look in &looks {
+            for look in looks {
                 let name = self.export.file_name(&stem, look.as_ref().map(|j| j.name.as_str()));
                 let mut path = dest.join(&name);
                 let mut n = 2;
                 while path.exists() || taken.contains(&path) {
-                    path = dest.join(format!("{} ({n}).jpg", name.trim_end_matches(".jpg")));
+                    path = dest.join(format!("{} ({n}).{extension}", name.trim_end_matches(&format!(".{extension}"))));
                     n += 1;
                 }
                 taken.push(path.clone());
-                self.send_camera(CameraCommand::Export {
-                    raf: raf.clone(),
-                    recipe: look.clone(),
-                    dest: path,
-                    finish: self.finish_for(raf),
-                });
+                let recipe = self.with_photo_exposure(look.clone(), raf);
+                let finish = self.finish_for(raf);
+                unfinished.add(raf, &recipe, &path, &finish);
+                self.send_camera(CameraCommand::Export { raf: raf.clone(), recipe, dest: path, finish });
                 queued += 1;
             }
         }
+        unfinished.save();
         self.exporting += queued;
-        self.batch.total = queued;
-        self.batch.running = queued > 0;
-        self.log(format!("Batch export: {queued} JPEGs to {}…", dest.display()));
+        self.log(format!("Exporting {queued} pictures to {}…", dest.display()));
+        queued
     }
 
     /// Asks where to save, then exports the selected file at full size.
@@ -906,7 +1143,11 @@ impl AppState {
         let finish = self.finish_for(&raf);
         let stem = raf.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "export".into());
         let name = self.export.file_name(&stem, recipe.as_ref().map(|j| j.name.as_str()));
-        let mut dialog = FileDialog::save().title("Export full-size JPEG").file_name(name).filter("JPEG", &["jpg", "jpeg"]);
+        let format = self.export.format;
+        let mut dialog = FileDialog::save()
+            .title(format!("Export full-size {}", format.label()))
+            .file_name(name)
+            .filter(format.label(), &[format.extension()]);
         if let Some(dir) = raf.parent() {
             dialog = dialog.directory(dir);
         }
@@ -941,6 +1182,10 @@ impl AppState {
                 Asked::RecipeExportFolder => E::RecipeExportFolderPicked(first),
                 Asked::BatchFolder => E::BatchFolderPicked(first),
                 Asked::ExportDest { raf, recipe, finish } => E::ExportDestPicked { raf, recipe, dest: first, finish },
+                Asked::Tool { owner, purpose } => E::ToolPicked { owner, purpose, path: first },
+                Asked::CameraSettingsSave => E::CameraSettingsPicked { path: first, restore: false },
+                Asked::CameraSettingsRestore => E::CameraSettingsPicked { path: first, restore: true },
+                Asked::PhotoTo { raf, keep } => E::PhotoDestPicked { raf, dest: first, keep },
             });
         }
     }

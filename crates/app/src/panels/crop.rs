@@ -3,7 +3,7 @@
 //! to level the horizon. The arithmetic is in `photo.rs` (`Crop`).
 
 use super::hint;
-use crate::photo::{Crop, MAX_TILT};
+use crate::photo::{Crop, MAX_KEYSTONE, MAX_TILT};
 use crate::state::{AppState, Slot};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use std::path::PathBuf;
@@ -43,11 +43,23 @@ pub struct CropEdit {
     pub sideways: bool,
     pub custom: (f32, f32),
     grab: Option<Grab>,
+    /// Auto-level's suggestions, and which one is shown.
+    levels: Option<(Vec<f32>, usize)>,
+    message: Option<String>,
 }
 
 impl CropEdit {
     pub fn start(raf: PathBuf, crop: Option<Crop>) -> CropEdit {
-        CropEdit { raf, crop: crop.unwrap_or_default(), shape: Shape::Free, sideways: false, custom: (7.0, 5.0), grab: None }
+        CropEdit {
+            raf,
+            crop: crop.unwrap_or_default(),
+            shape: Shape::Free,
+            sideways: false,
+            custom: (7.0, 5.0),
+            grab: None,
+            levels: None,
+            message: None,
+        }
     }
 
     /// Width ÷ height the frame must keep, or `None` if it is free.
@@ -110,7 +122,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         }
         if before != (edit.shape, edit.sideways, edit.custom) {
             if let Some(ratio) = edit.ratio(aspect) {
-                edit.crop = Crop::largest(ratio, edit.crop.angle, aspect);
+                edit.crop = edit.crop.largest_like(ratio, aspect);
             }
         }
         ui.separator();
@@ -122,11 +134,66 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
             // The frame shrinks as needed to stay on the tilted photo.
             edit.crop = Crop { angle, ..edit.crop }.fitted(aspect);
         }
+        // Auto level: the strongest straight lines say how far the photo leans.
+        let edges = || -> Option<crate::geometry::Edges> {
+            let (path, pixels) = state.embedded_pixels.as_ref()?;
+            (path == &edit.raf).then(|| {
+                let turned = orientation.apply(image::DynamicImage::ImageRgb8((**pixels).clone())).to_rgb8();
+                crate::geometry::Edges::of(&turned)
+            })
+        };
+        if ui.button("Auto").on_hover_text("Level the photo from its straight lines. Click again for the next suggestion.").clicked() {
+            let next = match &edit.levels {
+                Some((list, i)) if !list.is_empty() => Some((list.clone(), (i + 1) % list.len())),
+                _ => edges().map(|e| (e.level_suggestions(), 0)),
+            };
+            match next {
+                Some((list, i)) if !list.is_empty() => {
+                    edit.crop = Crop { angle: list[i].clamp(-MAX_TILT, MAX_TILT), ..edit.crop }.fitted(aspect);
+                    edit.message = Some(format!("Suggestion {} of {}: {:+.1}°", i + 1, list.len(), list[i]));
+                    edit.levels = Some((list, i));
+                }
+                Some(_) => edit.message = Some("No clear straight lines to level by.".into()),
+                None => edit.message = Some("The photo is still loading.".into()),
+            }
+        }
+        ui.separator();
+        ui.label("Perspective");
+        let mut vertical = edit.crop.vertical * 100.0;
+        let mut horizontal = edit.crop.horizontal * 100.0;
+        let v = ui.add(egui::Slider::new(&mut vertical, -MAX_KEYSTONE * 100.0..=MAX_KEYSTONE * 100.0).step_by(0.5).suffix(" ↕").max_decimals(1))
+            .on_hover_text("Straighten converging vertical lines. More: the top is drawn in (buildings that lean in at the top).");
+        let h = ui.add(egui::Slider::new(&mut horizontal, -MAX_KEYSTONE * 100.0..=MAX_KEYSTONE * 100.0).step_by(0.5).suffix(" ↔").max_decimals(1))
+            .on_hover_text("Straighten converging horizontal lines. More: the right side is drawn in.");
+        if v.changed() || h.changed() {
+            edit.crop = Crop { vertical: vertical / 100.0, horizontal: horizontal / 100.0, ..edit.crop }.fitted(aspect);
+        }
+        if ui.button("Auto ↕").on_hover_text("Straighten the vertical lines automatically.").clicked() {
+            match edges().and_then(|e| e.keystone_suggestion(false)) {
+                Some(k) => {
+                    edit.crop = Crop { vertical: k, ..edit.crop }.fitted(aspect);
+                    edit.message = Some(format!("Vertical lines straightened ({:+.0}).", k * 100.0));
+                }
+                None => edit.message = Some("Not enough vertical lines to go by.".into()),
+            }
+        }
+        if ui.button("Auto ↔").on_hover_text("Straighten the horizontal lines automatically.").clicked() {
+            match edges().and_then(|e| e.keystone_suggestion(true)) {
+                Some(k) => {
+                    edit.crop = Crop { horizontal: k, ..edit.crop }.fitted(aspect);
+                    edit.message = Some(format!("Horizontal lines straightened ({:+.0}).", k * 100.0));
+                }
+                None => edit.message = Some("Not enough horizontal lines to go by.".into()),
+            }
+        }
+        if let Some(message) = &edit.message {
+            ui.label(egui::RichText::new(message).weak());
+        }
         ui.separator();
         if ui.button("Done").clicked() {
             finished = Some(true);
         }
-        if ui.button("Reset").on_hover_text("Back to the whole photo, untilted.").clicked() {
+        if ui.button("Reset").on_hover_text("Back to the whole photo, untilted, without perspective correction.").clicked() {
             edit.crop = Crop::default();
             edit.shape = Shape::Free;
         }
@@ -148,12 +215,25 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
         let (x, y) = ((u - 0.5) * size.x * scale, (v - 0.5) * size.y * scale);
         centre + Vec2::new(x * cos - y * sin, x * sin + y * cos)
     };
+    // The corrected picture (perspective applied), as a grid of small pieces.
     let mut mesh = egui::Mesh::with_texture(texture.id());
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-    for ((u, v), uv) in corners.into_iter().zip(orientation.corners()) {
-        mesh.vertices.push(egui::epaint::Vertex { pos: on_screen(u, v), uv, color: Color32::WHITE });
+    let [top_left, top_right, _, bottom_left] = orientation.corners();
+    let stored = |(u, v): (f32, f32)| top_left + (top_right - top_left) * u + (bottom_left - top_left) * v;
+    let homography = edit.crop.homography();
+    let steps = if edit.crop.has_perspective() { 16 } else { 1 };
+    for j in 0..=steps {
+        for i in 0..=steps {
+            let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+            mesh.vertices.push(egui::epaint::Vertex { pos: on_screen(u, v), uv: stored(homography.map(u, v)), color: Color32::WHITE });
+        }
     }
-    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    let row = steps + 1;
+    for j in 0..steps {
+        for i in 0..steps {
+            let a = (j * row + i) as u32;
+            mesh.indices.extend_from_slice(&[a, a + 1, a + row as u32 + 1, a, a + row as u32 + 1, a + row as u32]);
+        }
+    }
     painter.add(egui::Shape::mesh(mesh));
 
     // The frame stays level on the screen while the photo tilts under it.

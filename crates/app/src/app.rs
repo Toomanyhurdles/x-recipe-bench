@@ -59,6 +59,20 @@ pub struct App {
     /// The settings file (craft-settings); writes only when something changed.
     store: crate::settings::Store,
     last_save_check: std::time::Instant,
+    /// The Tools menu's windows.
+    tools: crate::tools::Tools,
+    /// Keyboard shortcuts (craft-keymap).
+    shortcuts: crate::shortcuts::Shortcuts,
+    /// The warranty note has been read ("don't show again").
+    warranty_noted: bool,
+    /// The warranty note is showing.
+    warranty_open: bool,
+    /// The note's "don't show again" box.
+    warranty_dont_show: bool,
+    /// An unfinished batch was found at start and has not been answered.
+    unfinished: Option<crate::batchfile::Unfinished>,
+    /// Restoring camera settings is waiting for "Yes, restore".
+    restore_pending: Option<std::path::PathBuf>,
 }
 
 impl App {
@@ -120,6 +134,17 @@ impl App {
             slots: Default::default(),
             stars: HashMap::new(),
             crops: HashMap::new(),
+            marks: HashMap::new(),
+            saved_notes: HashMap::new(),
+            trashed: Vec::new(),
+            peek: false,
+            zebras: settings.zebras,
+            clipping: Vec::new(),
+            embedded_pixels: None,
+            camera_jpeg_view: false,
+            camera_jpeg: None,
+            recipe_hotkeys: settings.recipe_hotkeys.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.clone()))).collect(),
+            card_import: settings.card_import.clone(),
             facts: HashMap::new(),
             filter: Default::default(),
             notes_dirty: false,
@@ -217,6 +242,13 @@ impl App {
             events: rx,
             store,
             last_save_check: std::time::Instant::now(),
+            tools: Default::default(),
+            shortcuts: crate::shortcuts::Shortcuts::new(settings.shortcuts.clone(), &cc.egui_ctx),
+            warranty_noted: settings.warranty_noted,
+            warranty_open: false,
+            warranty_dont_show: true,
+            unfinished: Some(crate::batchfile::Unfinished::load()).filter(|u| !u.entries.is_empty()),
+            restore_pending: None,
         }
     }
 
@@ -226,6 +258,9 @@ impl App {
             match event {
                 AppEvent::Camera(status) => {
                     let became_ready = status.ready() && !state.camera.ready();
+                    if became_ready && !self.warranty_noted {
+                        self.warranty_open = true;
+                    }
                     state.camera = status;
                     if !state.camera.ready() {
                         state.developing.clear();
@@ -248,12 +283,15 @@ impl App {
                         state.recipes.notes.insert(recipe.clone(), notes);
                     }
                     state.store_histogram(key.clone(), crate::histogram::Histogram::of(&image));
+                    let marks = ctx.load_texture(format!("clipping:{name}:{look}"), crate::histogram::clipping_overlay(&image), TextureOptions::NEAREST);
+                    state.store_clipping(key.clone(), marks);
                     let texture = ctx.load_texture(format!("developed:{name}:{look}"), image, TextureOptions::LINEAR);
                     state.developing.retain(|k| k != &key);
                     state.store_developed(key, texture);
                 }
                 AppEvent::DevelopFailed { key, message, export } => {
                     if export {
+                        crate::batchfile::Unfinished::failed(&key.raf, key.recipe.as_deref());
                         state.exporting = state.exporting.saturating_sub(1);
                     } else {
                         state.developing.retain(|k| k != &key);
@@ -276,6 +314,7 @@ impl App {
                 }
                 AppEvent::AsShot { raf, profile } => state.as_shot = Some((raf, profile)),
                 AppEvent::Exported { dest, seconds } => {
+                    crate::batchfile::Unfinished::done(&dest);
                     state.exporting = state.exporting.saturating_sub(1);
                     state.log(format!("Exported {} in {seconds:.1}s.", dest.display()));
                 }
@@ -283,6 +322,12 @@ impl App {
                     if kind == EmbeddedKind::Large && state.selected.as_ref() == Some(&raf) {
                         if let Some(image) = &image {
                             state.embedded_histogram = Some((raf.clone(), crate::histogram::Histogram::of(image)));
+                            let marks = ctx.load_texture(format!("clipping:{}", raf.display()), crate::histogram::clipping_overlay(image), TextureOptions::NEAREST);
+                            state.store_clipping(crate::state::AppState::embedded_key(&raf), marks);
+                            let rgb: Vec<u8> = image.pixels.iter().flat_map(|p| [p.r(), p.g(), p.b()]).collect();
+                            if let Some(pixels) = image::RgbImage::from_raw(image.size[0] as u32, image.size[1] as u32, rgb) {
+                                state.embedded_pixels = Some((raf.clone(), std::sync::Arc::new(pixels)));
+                            }
                         }
                     }
                     let slot = match image {
@@ -381,6 +426,38 @@ impl App {
                 AppEvent::PhotosPickedForRecipes(photos) => state.recipes_from_photos(&photos),
                 AppEvent::RecipeExportFolderPicked(dest) => state.export_selected_recipes(&dest),
                 AppEvent::Log(line) => state.log(line),
+                AppEvent::Rendered { tag, result } => self.tools.rendered(ctx, state, tag, result),
+                AppEvent::PageFetched { url, result } => self.tools.link.fetched(url, result),
+                AppEvent::ToolPicked { owner, purpose, path } => self.tools.picked(ctx, state, owner, purpose, path),
+                AppEvent::CameraSettingsPicked { path, restore } => {
+                    if restore {
+                        self.restore_pending = Some(path);
+                    } else {
+                        state.log("Reading the camera's settings…");
+                        state.send_camera(CameraCommand::BackupSettings { dest: path });
+                    }
+                }
+                AppEvent::PhotoDestPicked { raf, dest, keep } => {
+                    let verb = if keep { "Copied" } else { "Moved" };
+                    match crate::fileops::transfer(&raf, &dest, keep) {
+                        Ok(()) => {
+                            state.log(format!("{verb} {} to {}.", raf.display(), dest.display()));
+                            if !keep {
+                                state.forget_photo(&raf);
+                            }
+                        }
+                        Err(e) => state.log(e),
+                    }
+                }
+                AppEvent::CameraJpeg { raf, image } => {
+                    let slot = match image {
+                        Some(image) => Slot::Ready(ctx.load_texture(format!("camera jpeg:{}", raf.display()), image, TextureOptions::LINEAR)),
+                        None => Slot::Missing,
+                    };
+                    if state.selected.as_ref() == Some(&raf) {
+                        state.camera_jpeg = Some((raf, slot));
+                    }
+                }
             }
         }
     }
@@ -410,7 +487,7 @@ impl App {
                     ui.close();
                 }
                 let can_export = self.state.selected.is_some() && self.state.camera.ready();
-                if ui.add_enabled(can_export, egui::Button::new("Export JPEG…")).clicked() {
+                if ui.add_enabled(can_export, egui::Button::new(format!("Export {}…", self.state.export.format.label()))).clicked() {
                     self.state.export_selected();
                     ui.close();
                 }
@@ -440,6 +517,41 @@ impl App {
                     self.state.batch.open = true;
                     ui.close();
                 }
+                if let Some(last) = self.state.trashed.last() {
+                    let name = last.files[0].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    if ui.button(format!("Undo: take {name} out of the bin")).clicked() {
+                        self.state.untrash_last();
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let ready = self.state.camera.ready();
+                if ui
+                    .add_enabled(ready, egui::Button::new("Save the camera's settings…"))
+                    .on_hover_text("Saves every setting on the camera, custom slots included, to a file. It holds the camera's serial number: keep it private.")
+                    .clicked()
+                {
+                    let dialog = craft_dialogs::FileDialog::save()
+                        .title("Save the camera's settings")
+                        .file_name("camera settings.bin")
+                        .directory(crate::paths::camera_settings_folder())
+                        .filter("Camera settings", &["bin"]);
+                    let _ = std::fs::create_dir_all(crate::paths::camera_settings_folder());
+                    self.state.dialogs.ask(dialog, crate::state::Asked::CameraSettingsSave);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(ready, egui::Button::new("Restore the camera's settings…"))
+                    .on_hover_text("Puts settings saved earlier back on the same camera model.")
+                    .clicked()
+                {
+                    let dialog = craft_dialogs::FileDialog::open()
+                        .title("Settings to put back on the camera")
+                        .directory(crate::paths::camera_settings_folder())
+                        .filter("Camera settings", &["bin"]);
+                    self.state.dialogs.ask(dialog, crate::state::Asked::CameraSettingsRestore);
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("Settings…").clicked() {
                     self.state.settings_open = true;
@@ -451,6 +563,12 @@ impl App {
                 }
             });
             ui.menu_button("View", |ui| {
+                ui.checkbox(&mut self.state.zebras, format!("Clipping marks ({})", self.shortcuts.key_text("view.zebras")))
+                    .on_hover_text("Red where highlights are lost, blue where shadows are crushed.");
+                ui.checkbox(&mut self.state.camera_jpeg_view, format!("Camera JPEG as the original ({})", self.shortcuts.key_text("view.camera_jpeg")))
+                    .on_hover_text("For RAW+JPEG shots: show the camera's own JPEG as the original look.");
+                ui.label(egui::RichText::new(format!("Hold {} to peek at the original", self.shortcuts.key_text("view.peek"))).weak());
+                ui.separator();
                 let label = if self.photos_undocked { "Dock the Photos panel" } else { "Undock the Photos panel" };
                 if ui.button(label).on_hover_text("Show the photo list in a window of its own, or put it back on the left.").clicked() {
                     self.photos_undocked = !self.photos_undocked;
@@ -458,7 +576,13 @@ impl App {
                 }
             });
 
+            ui.menu_button("Tools", |ui| self.tools.menu(ui, &mut self.state));
+
             ui.menu_button("Help", |ui| {
+                if ui.button("Keyboard shortcuts…").on_hover_text("See and change the keys.").clicked() {
+                    self.shortcuts.dialog = Some(craft_keymap::ui::DialogState::new());
+                    ui.close();
+                }
                 if ui.button(format!("About {}", crate::APP_NAME)).clicked() {
                     self.about_open = true;
                     ui.close();
@@ -920,8 +1044,13 @@ impl App {
                         None => "The selected photo (none selected)".to_string(),
                     };
                     ui.radio_value(&mut state.batch.all_photos, false, one);
-                    let all = format!("All {} photos shown in Browse", state.visible_files().len());
+                    let all = format!("All {} photos shown in Photos", state.visible_files().len());
                     ui.radio_value(&mut state.batch.all_photos, true, all);
+                    let marked = state.files.iter().filter(|f| state.note_of(f).export_mark).count();
+                    ui.add_enabled_ui(state.batch.all_photos, |ui| {
+                        ui.checkbox(&mut state.batch.marked_only, format!("Only the {marked} marked for export"))
+                            .on_hover_text("Mark photos with E, or ⇪ above the photo.");
+                    });
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Looks").strong());
                     let current = format!("The current look ({})", state.look_name());
@@ -939,12 +1068,13 @@ impl App {
                     "{} × {} = {}",
                     plural(photos, "photo"),
                     plural(looks, "look"),
-                    plural(photos * looks, "JPEG")
+                    plural(photos * looks, state.export.format.label())
                 ));
                 crate::panels::hint(
                     ui,
-                    "Each JPEG is developed by the camera at full size. Rotation, the border and the export \
-                     options in Settings apply. Existing files are never replaced.",
+                    "Each picture is developed by the camera at full size. Rotation, the border and the export \
+                     options in Settings (file type among them) apply. Existing files are never replaced. If the \
+                     app closes before the batch ends, it offers to finish it next time.",
                 );
                 ui.add_space(6.0);
                 if running {
@@ -1138,6 +1268,30 @@ impl App {
                 })
                 .response
                 .on_hover_text("Used only for photos that are turned, bordered or resized. Others are saved exactly as the camera made them.");
+                ui.horizontal(|ui| {
+                    ui.label("File type");
+                    let model = crate::panels::recipes::body_model(state);
+                    egui::ComboBox::from_id_salt("export_format").selected_text(state.export.format.label()).show_ui(ui, |ui| {
+                        for format in crate::export::ExportFormat::ALL {
+                            let available = format.available_on(model.as_deref());
+                            let text = if available { format.label().to_string() } else { format!("{} (not on this camera)", format.label()) };
+                            ui.add_enabled_ui(available, |ui| {
+                                ui.selectable_value(&mut state.export.format, format, text);
+                            });
+                        }
+                    });
+                })
+                .response
+                .on_hover_text("TIFF and HEIF are made by the camera (TIFF on the X-T4 and newer X-Processor 4 bodies and the GFX; HEIF on X-Processor 5 bodies). JPEG XL is made by the app from the camera's JPEG or 16-bit TIFF.");
+                ui.horizontal(|ui| {
+                    ui.label("Artist");
+                    ui.add(egui::TextEdit::singleline(&mut state.export.artist).desired_width(150.0));
+                    ui.label("Copyright");
+                    ui.add(egui::TextEdit::singleline(&mut state.export.copyright).desired_width(150.0));
+                })
+                .response
+                .on_hover_text("Written into exported JPEG and JPEG XL files when filled in.");
+                ui.checkbox(&mut state.export.describe, "Write the recipe's name, stars and label into exported files");
                 ui.add_space(8.0);
                 ui.separator();
 
@@ -1241,6 +1395,7 @@ impl App {
         }
         // Arrow keys move through the library unless something is being typed.
         if ctx.egui_wants_keyboard_input() {
+            self.state.peek = false;
             return;
         }
         let (previous, next) = ctx.input(|i| {
@@ -1249,20 +1404,200 @@ impl App {
                 i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowDown),
             )
         });
-        // 1 to 5 give the selected photo that many stars; 0 takes them away.
-        let digit = ctx.input(|i| {
-            [egui::Key::Num0, egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5]
-                .iter()
-                .position(|key| i.key_pressed(*key) && i.modifiers.is_none())
-        });
-        if let (Some(stars), Some(raf)) = (digit, self.state.selected.clone()) {
-            self.state.set_stars(&raf, stars as u8);
+        // The shortcuts the user can change (craft-keymap): stars, labels,
+        // marks, exposure, views, recipes on keys.
+        let (commands, peek) = self.shortcuts.commands(ctx);
+        self.state.peek = peek;
+        for command in commands {
+            self.run(command);
         }
         if previous {
             self.state.select_relative(-1);
         }
         if next {
             self.state.select_relative(1);
+        }
+    }
+
+    /// Does what a keyboard shortcut asks.
+    fn run(&mut self, command: crate::shortcuts::Command) {
+        use crate::shortcuts::Command as C;
+        let state = &mut self.state;
+        let raf = state.selected.clone();
+        match command {
+            C::Stars(n) => {
+                if let Some(raf) = raf {
+                    state.set_stars(&raf, n);
+                }
+            }
+            C::Label(i) => {
+                if let (Some(raf), Some(label)) = (raf, crate::photo::Label::ALL.get(i)) {
+                    state.toggle_label(&raf, *label);
+                }
+            }
+            C::Reject => {
+                if let Some(raf) = raf {
+                    state.change_marks(&raf, |m| m.rejected = !m.rejected);
+                }
+            }
+            C::ExportMark => {
+                if let Some(raf) = raf {
+                    state.change_marks(&raf, |m| m.export_mark = !m.export_mark);
+                }
+            }
+            C::ExposureUp | C::ExposureDown => {
+                if let Some(raf) = raf {
+                    state.nudge_exposure(&raf, if command == C::ExposureUp { 1 } else { -1 });
+                }
+            }
+            C::Peek => {}
+            C::Zebras => state.zebras = !state.zebras,
+            C::CameraJpeg => {
+                state.camera_jpeg_view = !state.camera_jpeg_view;
+                let has = raf.as_ref().and_then(|r| crate::fileops::camera_jpeg_of(r)).is_some();
+                if state.camera_jpeg_view && !has {
+                    state.log("This photo has no camera JPEG beside it (RAW+JPEG shots do).");
+                }
+            }
+            C::Crop => {
+                if let Some(raf) = raf {
+                    state.crop_edit = Some(crate::panels::crop::CropEdit::start(raf.clone(), state.crop_of(&raf)));
+                    state.zoom = 1.0;
+                    state.pan = egui::Vec2::ZERO;
+                }
+            }
+            C::Histogram => self.flyouts.toggle_histogram(),
+            C::Recipe(n) => match state.recipe_hotkeys.get(&n).cloned() {
+                Some(file) if state.recipes.library.as_ref().is_ok_and(|l| l.find(&file).is_some()) => state.use_recipe(Some(file)),
+                _ => state.log(format!("No recipe is on key {n}. Right-click a recipe in the list to put it on a key.")),
+            },
+            C::Develop => state.request_preview(),
+        }
+    }
+
+    /// Starts reading the JPEG beside a RAW+JPEG shot when it is to be shown.
+    fn load_camera_jpeg(&mut self) {
+        let state = &mut self.state;
+        if !state.camera_jpeg_view {
+            return;
+        }
+        let Some(raf) = state.selected.clone() else { return };
+        if state.camera_jpeg.as_ref().is_some_and(|(r, _)| r == &raf) {
+            return;
+        }
+        let Some(jpeg) = crate::fileops::camera_jpeg_of(&raf) else {
+            state.camera_jpeg = Some((raf, Slot::Missing));
+            return;
+        };
+        state.camera_jpeg = Some((raf.clone(), Slot::Loading));
+        let events = state.events.clone();
+        std::thread::spawn(move || {
+            let image = std::fs::read(&jpeg).ok().and_then(|bytes| {
+                let recorded = xrp_camera::exif::parse_jpeg(&bytes).map(|e| e.orientation).unwrap_or(1);
+                let img = crate::jpeg::decode_at_least(&bytes, crate::image_worker::LARGE_SIDE).ok()?;
+                let img = crate::orientation::Orientation::from_exif(recorded).apply(img);
+                let rgb = crate::resize::fit(&img.to_rgb8(), crate::image_worker::LARGE_SIDE, crate::resize::Quality::Fast);
+                Some(egui::ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], rgb.as_raw()))
+            });
+            events.send(AppEvent::CameraJpeg { raf, image });
+        });
+    }
+
+    /// A note, once, when a camera is first connected: Fujifilm's position on
+    /// programs that connect to its cameras.
+    fn warranty_window(&mut self, ctx: &egui::Context) {
+        if !self.warranty_open {
+            return;
+        }
+        egui::Window::new("Before you use the camera with this app")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    "Fujifilm says that connecting to or controlling its cameras with a program it has not licensed — this app included — voids the camera's limited warranty. This was reported by Fuji X Weekly in June 2026 from a conversation with Fujifilm. The same report passes on an unconfirmed claim that the camera keeps a record of such connections.",
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    "X Recipe Bench talks to the camera the way Fujifilm's own X RAW Studio does, but it is not made or approved by Fujifilm. Consumer law where you live may limit such warranty terms. Use it at your own risk.",
+                );
+                ui.hyperlink_to("Read the report", "https://fujixweekly.com/2026/06/08/your-cameras-warranty-might-be-voided/");
+                ui.add_space(6.0);
+                ui.checkbox(&mut self.warranty_dont_show, "Don't show this again");
+                if ui.button("I understand").clicked() {
+                    self.warranty_open = false;
+                    if self.warranty_dont_show {
+                        self.warranty_noted = true;
+                        self.save_if_changed();
+                    }
+                }
+            });
+    }
+
+    /// Asks before camera settings saved earlier are put back.
+    fn restore_window(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.restore_pending.clone() else { return };
+        let mut answer = None;
+        egui::Window::new("Restore the camera's settings?").collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(format!("Put the settings saved in {} back on the camera?", path.display()));
+            ui.label("Every setting on the camera, the custom slots included, becomes what it was when the file was saved. A copy of the camera's settings as they are now is saved first, next to the Recipes folder.");
+            ui.horizontal(|ui| {
+                if ui.button("Yes, restore").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            self.restore_pending = None;
+            if yes {
+                self.state.log("Restoring the camera's settings…");
+                self.state.send_camera(CameraCommand::RestoreSettings { source: path });
+            }
+        }
+    }
+
+    /// Exports that did not finish last time: resume them, or forget them.
+    fn unfinished_window(&mut self, ctx: &egui::Context) {
+        let Some(list) = &self.unfinished else { return };
+        let count = list.entries.len();
+        let mut answer = None;
+        egui::Window::new("Unfinished exports").collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(format!("{count} exports did not finish last time."));
+            ui.horizontal(|ui| {
+                let ready = self.state.camera.ready();
+                if ui.add_enabled(ready, egui::Button::new("Resume")).on_disabled_hover_text("Connect the camera first.").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Forget them").clicked() {
+                    answer = Some(false);
+                }
+                if ui.button("Later").on_hover_text("Ask again next time the app opens.").clicked() {
+                    answer = None;
+                    self.unfinished = None;
+                }
+            });
+        });
+        match answer {
+            Some(true) => {
+                if let Some(list) = self.unfinished.take() {
+                    for entry in &list.entries {
+                        self.state.send_camera(entry.command());
+                    }
+                    self.state.exporting += list.entries.len();
+                    self.state.batch.total = list.entries.len();
+                    self.state.batch.running = true;
+                    self.state.log(format!("Resuming {} exports.", list.entries.len()));
+                }
+            }
+            Some(false) => {
+                self.unfinished = None;
+                crate::batchfile::Unfinished::clear();
+            }
+            None => {}
         }
     }
 
@@ -1365,6 +1700,11 @@ impl App {
             system_title_bar: self.system_title_bar,
             flyout_timing: self.state.flyout_timing,
             scale: self.state.scale,
+            card_import: self.state.card_import.clone(),
+            recipe_hotkeys: self.state.recipe_hotkeys.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            warranty_noted: self.warranty_noted,
+            shortcuts: self.shortcuts.overrides(),
+            zebras: self.state.zebras,
         }
     }
 }
@@ -1411,6 +1751,14 @@ impl eframe::App for App {
         }
         self.samples_warning(&ctx);
         self.about_window(&ctx);
+        self.tools.show(&ctx, &mut self.state);
+        self.warranty_window(&ctx);
+        self.restore_window(&ctx);
+        self.unfinished_window(&ctx);
+        if self.shortcuts.show_dialog(&ctx) {
+            self.save_if_changed();
+        }
+        self.load_camera_jpeg();
 
         // Save settings shortly after they change, so they survive a crash.
         let closing = ctx.input(|i| i.viewport().close_requested());

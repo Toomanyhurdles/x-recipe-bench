@@ -129,6 +129,18 @@ impl FakeCamera {
         }
     }
 
+    /// The "developed" picture: placeholder bytes, or, with
+    /// `XRP_SIMULATED_PICTURES` set, the preview JPEG inside the uploaded
+    /// RAF (the same for every recipe), so the app's tools can be tried.
+    fn picture(&self) -> Vec<u8> {
+        if std::env::var_os("XRP_SIMULATED_PICTURES").is_some() {
+            if let Some(jpeg) = self.uploaded.as_deref().and_then(craft_raw::embedded_jpeg_preview) {
+                return jpeg;
+            }
+        }
+        FAKE_JPEG.to_vec()
+    }
+
     fn device_info() -> Vec<u8> {
         let mut d = Vec::new();
         d.extend_from_slice(&100u16.to_le_bytes());
@@ -239,10 +251,13 @@ impl FakeCamera {
                 self.respond(tid, 0x2001, Some(d), code);
             }
             0x1008 => {
-                let d = ptp::encode_object_info(0x3801, FAKE_JPEG.len() as u32, "DSCF0006.jpg");
+                let d = ptp::encode_object_info(0x3801, self.picture().len() as u32, "DSCF0006.jpg");
                 self.respond(tid, 0x2001, Some(d), code);
             }
-            0x1009 => self.respond(tid, 0x2001, Some(FAKE_JPEG.to_vec()), code),
+            0x1009 => {
+                let picture = self.picture();
+                self.respond(tid, 0x2001, Some(picture), code)
+            }
             0x100B => {
                 self.objects.retain(|h| *h != params[0]);
                 self.respond(tid, 0x2001, None, code);
