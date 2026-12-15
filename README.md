@@ -4,6 +4,12 @@ Develop Fujifilm RAF files through the camera's own image processor, over USB,
 and build, organise and apply film recipes. The camera does the conversion, so
 the result matches its in-camera JPEGs.
 
+<p align="center">
+
+[![Download for Linux](https://img.shields.io/badge/Download-for%20Linux%20%28AppImage%29-2ea44f?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest)
+
+</p>
+
 ![The X Recipe Bench window](docs/screenshot.png)
 
 An independent, unofficial project. It is not affiliated with or endorsed by
@@ -92,6 +98,12 @@ once, the first time a camera is connected.
 
 ## Download
 
+<p align="center">
+
+[![Download for Linux](https://img.shields.io/badge/Download-for%20Linux%20%28AppImage%29-2ea44f?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest)
+
+</p>
+
 1. Go to the [latest release](../../releases/latest) and download
    `X-Recipe-Bench-…-x86_64.AppImage`.
 2. Allow it to run: right-click the file → **Properties** → **Permissions** →
@@ -124,6 +136,8 @@ What to expect:
   monitor under the mouse, and the "Free the camera" button.
 
 ## Connecting the camera
+
+Don't have it yet? **[⬇ Download the latest version](../../releases/latest)**, then:
 
 1. On the camera, set the USB mode to **USB RAW CONV./BACKUP RESTORE**.
 2. Connect it by USB and switch it on.
@@ -167,6 +181,8 @@ buttons that do not fit go into a "»" menu.
 The app always opens maximised in this arrangement.
 
 ## What it does
+
+All of this is in the free download: **[⬇ get the latest version](../../releases/latest)**.
 
 **Developing**
 - Sends a RAF to the camera and shows the picture the camera makes from it.
@@ -253,6 +269,12 @@ The app always opens maximised in this arrangement.
 
 **Appearance**
 - Dark and light modes and five appearances, in Settings.
+
+<p align="center">
+
+[![Download for Linux](https://img.shields.io/badge/Download-for%20Linux%20%28AppImage%29-2ea44f?style=for-the-badge&logo=linux&logoColor=white)](../../releases/latest)
+
+</p>
 
 ## Help and community
 
