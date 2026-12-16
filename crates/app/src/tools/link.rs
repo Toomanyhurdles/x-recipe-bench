@@ -4,6 +4,7 @@
 //! saved. The page is fetched only when "Read the page" is pressed, and
 //! only from the address given.
 
+use crate::panels::TextMenu;
 use crate::events::AppEvent;
 use crate::state::AppState;
 use eframe::egui;
@@ -51,7 +52,7 @@ impl Link {
             ui.label("Paste the address of a web page with a recipe on it (for example a Fuji X Weekly recipe). The settings are read from the page's text; check them before adding the recipe.");
             ui.horizontal(|ui| {
                 ui.label("Address");
-                let edit = ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(360.0).hint_text("https://…"));
+                let edit = ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(360.0).hint_text("https://…")).with_text_menu();
                 let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let ok = self.url.trim().starts_with("http") && !self.fetching;
                 if ui.add_enabled(ok, egui::Button::new("Read the page")).clicked() || (enter && ok) {
@@ -75,7 +76,7 @@ impl Link {
             }
             ui.horizontal(|ui| {
                 ui.label("Name");
-                ui.text_edit_singleline(&mut self.name);
+                ui.text_edit_singleline(&mut self.name).with_text_menu();
             });
             egui::Grid::new("link_settings").striped(true).show(ui, |ui| {
                 for (label, value) in page.imported.settings.summary() {

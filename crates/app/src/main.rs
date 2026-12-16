@@ -47,6 +47,7 @@ mod slots;
 mod state;
 mod textdraw;
 mod theme;
+mod updater;
 mod tools;
 mod windows;
 mod xmp;

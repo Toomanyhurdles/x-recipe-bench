@@ -45,4 +45,4 @@ the permissions; USB access (`--device=all`) is normal for camera apps.
 run `makepkg --printsrcinfo > .SRCINFO`, test with `makepkg -si`, then
 commit and push.
 
-Both build from the `v0.23.1` tag, so publish that release on GitHub first.
+Both build from the `v0.24.0` tag, so publish that release on GitHub first.

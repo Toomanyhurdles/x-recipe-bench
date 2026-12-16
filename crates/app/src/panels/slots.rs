@@ -1,6 +1,7 @@
 //! Camera Slots panel: the camera's custom settings (C1, C2, …), uploading
 //! the current recipe into one, and saving a slot into the recipe library.
 
+use crate::panels::TextMenu;
 use super::hint;
 use crate::camera_worker::{CameraCommand, RecipeJob};
 use crate::slots::{SlotInfo, Upload, BACKUP_CATEGORY};
@@ -278,7 +279,7 @@ fn confirm_window(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Name in the camera:");
-                ui.add(egui::TextEdit::singleline(&mut upload.name).char_limit(NAME_LIMIT).desired_width(220.0));
+                ui.add(egui::TextEdit::singleline(&mut upload.name).char_limit(NAME_LIMIT).desired_width(220.0)).with_text_menu();
             });
             let cleaned = clean_name(&upload.name);
             if cleaned != upload.name.trim() {

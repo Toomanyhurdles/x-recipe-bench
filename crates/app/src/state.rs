@@ -273,6 +273,8 @@ pub struct AppState {
     pub camera_jpeg: Option<(PathBuf, Slot)>,
     /// Recipes on the number keys: hotkey (1–9) → recipe file name.
     pub recipe_hotkeys: std::collections::BTreeMap<u8, String>,
+    /// Open the "Recipe from a link" window (asked from the Recipes tab).
+    pub open_link_tool: bool,
     /// The memory-card import's settings.
     pub card_import: crate::tools::cardimport::CardImportSettings,
     /// Shooting details of the photos in the open folder, as they are read.

@@ -1,6 +1,7 @@
 //! The window: menu bar with the workspace tabs, the dock area of the
 //! current workspace, separate windows, and the event pump.
 
+use crate::panels::TextMenu;
 use crate::camera_worker::{self, CameraCommand};
 use crate::chrome;
 use crate::dock::{self, Panel};
@@ -73,6 +74,8 @@ pub struct App {
     unfinished: Option<crate::batchfile::Unfinished>,
     /// Restoring camera settings is waiting for "Yes, restore".
     restore_pending: Option<std::path::PathBuf>,
+    /// Help → Check for updates.
+    updater: crate::updater::Updater,
 }
 
 impl App {
@@ -145,6 +148,7 @@ impl App {
             camera_jpeg: None,
             recipe_hotkeys: settings.recipe_hotkeys.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.clone()))).collect(),
             card_import: settings.card_import.clone(),
+            open_link_tool: false,
             facts: HashMap::new(),
             filter: Default::default(),
             notes_dirty: false,
@@ -249,6 +253,7 @@ impl App {
             warranty_dont_show: true,
             unfinished: Some(crate::batchfile::Unfinished::load()).filter(|u| !u.entries.is_empty()),
             restore_pending: None,
+            updater: Default::default(),
         }
     }
 
@@ -583,6 +588,24 @@ impl App {
                     self.shortcuts.dialog = Some(craft_keymap::ui::DialogState::new());
                     ui.close();
                 }
+                if ui.button("Check for updates…").on_hover_text("Asks GitHub for the latest version. Only when you click this.").clicked() {
+                    self.updater.check(ui.ctx());
+                    ui.close();
+                }
+                if ui
+                    .button("Report a problem…")
+                    .on_hover_text("Opens a GitHub issue form in your browser with the version, system, camera and the Log's last lines filled in. You can edit everything before you submit it.")
+                    .clicked()
+                {
+                    let camera = match &self.state.camera {
+                        crate::state::CameraStatus::Connected { model, firmware, .. } => format!("{model} (firmware {firmware})"),
+                        _ => "not connected".to_string(),
+                    };
+                    let url = crate::updater::problem_report_url(&camera, &self.state.log);
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    ui.close();
+                }
+                ui.separator();
                 if ui.button(format!("About {}", crate::APP_NAME)).clicked() {
                     self.about_open = true;
                     ui.close();
@@ -1250,6 +1273,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label("File names:");
                     ui.add(egui::TextEdit::singleline(&mut state.export.naming).desired_width(200.0))
+                        .with_text_menu()
                         .on_hover_text("{photo} is the RAF's name, {recipe} the recipe's name.");
                     ui.label(
                         egui::RichText::new(format!("e.g. {}", state.export.file_name("DSCF2002", Some("Campfire")))).weak(),
@@ -1285,9 +1309,9 @@ impl App {
                 .on_hover_text("TIFF and HEIF are made by the camera (TIFF on the X-T4 and newer X-Processor 4 bodies and the GFX; HEIF on X-Processor 5 bodies). JPEG XL is made by the app from the camera's JPEG or 16-bit TIFF.");
                 ui.horizontal(|ui| {
                     ui.label("Artist");
-                    ui.add(egui::TextEdit::singleline(&mut state.export.artist).desired_width(150.0));
+                    ui.add(egui::TextEdit::singleline(&mut state.export.artist).desired_width(150.0)).with_text_menu();
                     ui.label("Copyright");
-                    ui.add(egui::TextEdit::singleline(&mut state.export.copyright).desired_width(150.0));
+                    ui.add(egui::TextEdit::singleline(&mut state.export.copyright).desired_width(150.0)).with_text_menu();
                 })
                 .response
                 .on_hover_text("Written into exported JPEG and JPEG XL files when filled in.");
@@ -1751,7 +1775,14 @@ impl eframe::App for App {
         }
         self.samples_warning(&ctx);
         self.about_window(&ctx);
+        if std::mem::take(&mut self.state.open_link_tool) {
+            self.tools.link.open = true;
+        }
         self.tools.show(&ctx, &mut self.state);
+        if self.updater.show(&ctx) {
+            // The new version has started: this one closes (saving as usual).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         self.warranty_window(&ctx);
         self.restore_window(&ctx);
         self.unfinished_window(&ctx);

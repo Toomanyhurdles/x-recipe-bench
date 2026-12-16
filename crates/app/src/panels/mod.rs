@@ -131,3 +131,34 @@ pub fn hint(ui: &mut Ui, text: &str) {
 }
 
 pub const GAP: Vec2 = Vec2::new(8.0, 8.0);
+
+/// A right-click menu with Cut, Copy and Paste for a text field (egui's own
+/// text fields only take the keyboard shortcuts). The commands go through
+/// the window, like Ctrl+X / C / V, to the field, which is focused first.
+pub trait TextMenu {
+    fn with_text_menu(self) -> egui::Response;
+}
+
+impl TextMenu for egui::Response {
+    fn with_text_menu(self) -> egui::Response {
+        let field = self.clone();
+        self.context_menu(|ui| {
+            let mut command = None;
+            if ui.button("Cut").clicked() {
+                command = Some(egui::ViewportCommand::RequestCut);
+            }
+            if ui.button("Copy").clicked() {
+                command = Some(egui::ViewportCommand::RequestCopy);
+            }
+            if ui.button("Paste").clicked() {
+                command = Some(egui::ViewportCommand::RequestPaste);
+            }
+            if let Some(command) = command {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(command);
+                ui.close();
+            }
+        });
+        self
+    }
+}

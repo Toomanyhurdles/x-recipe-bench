@@ -6,6 +6,7 @@
 //!
 //! Adjusting a recipe's settings and description happens in the Editor panel.
 
+use crate::panels::TextMenu;
 use super::hint;
 use crate::paths;
 use crate::state::AppState;
@@ -89,35 +90,42 @@ pub fn show(ui: &mut Ui, state: &mut AppState) {
     }
 }
 
-/// Import and Folder on one row, the search box under them. Kept to
+/// The Import and Folder menus on one row, the search box under them. Kept to
 /// short rows so the panel can stay narrow.
 fn toolbar(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
     let library = state.recipes.library.as_ref().unwrap();
     ui.horizontal(|ui| {
-        if ui
-            .button("Import…")
-            .on_hover_text("Copy .FP1 files into the recipes folder. Select as many as you like. You can also drop them onto the window.")
-            .clicked()
-        {
-            actions.push(Action::Import);
-        }
-        ui.menu_button("Folder", |ui| {
-            if ui.button("Import a whole folder…").on_hover_text("Every .FP1 (and .FP2, .FP3) in a folder and its subfolders.").clicked() {
+        ui.menu_button("Import", |ui| {
+            if ui
+                .button("Recipe files…")
+                .on_hover_text("Copy .FP1, .FP2 or .FP3 files into the recipes folder. Select as many as you like. You can also drop them onto the window.")
+                .clicked()
+            {
+                actions.push(Action::Import);
+                ui.close();
+            }
+            if ui.button("A whole folder…").on_hover_text("Every .FP1 (and .FP2, .FP3) in a folder and its subfolders.").clicked() {
                 actions.push(Action::ImportFolder);
                 ui.close();
             }
-            if ui.button("Recipe from pasted text…").clicked() {
+            if ui.button("From a web page link…").on_hover_text("Paste the address of a recipe page; its settings become a recipe.").clicked() {
+                state.open_link_tool = true;
+                ui.close();
+            }
+            if ui.button("From pasted text…").clicked() {
                 state.recipes.paste_open = true;
                 ui.close();
             }
             if ui
-                .button("Recipes from photos…")
+                .button("From photos…")
                 .on_hover_text("Reads the look stored in Fujifilm JPEGs or RAFs and makes a recipe from each.")
                 .clicked()
             {
                 actions.push(Action::FromPhotos);
                 ui.close();
             }
+        });
+        ui.menu_button("Folder", |ui| {
             if ui.button("Find duplicates").on_hover_text("Recipes that give the same look, whatever their names.").clicked() {
                 actions.push(Action::FindDuplicates);
                 ui.close();
@@ -160,7 +168,7 @@ fn category_row(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
             });
 
     });
-    ui.add(egui::TextEdit::singleline(&mut state.recipes.search).hint_text("Search").desired_width(f32::INFINITY));
+    ui.add(egui::TextEdit::singleline(&mut state.recipes.search).hint_text("Search").desired_width(f32::INFINITY)).with_text_menu();
 }
 
 /// The menu for adding and deleting categories.
@@ -173,7 +181,7 @@ fn category_editor(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>)
                     egui::TextEdit::singleline(&mut state.recipes.new_category)
                         .hint_text("New category")
                         .desired_width(130.0),
-                );
+                ).with_text_menu();
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let add = ui.add_enabled(!state.recipes.new_category.trim().is_empty(), egui::Button::new("Add"));
                 if add.clicked() || enter {
@@ -218,7 +226,7 @@ fn recipe_list(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
 
         if library.recipes.is_empty() {
             ui.add_space(8.0);
-            hint(ui, "No recipes yet. Use Import, or put .FP1 files in the recipes folder:");
+            hint(ui, "No recipes yet. Use Import (files, a folder, a web page link or pasted text), or put .FP1 files in the recipes folder:");
             ui.label(library.folder.display().to_string());
         } else if listed.is_empty() {
             ui.add_space(8.0);
@@ -321,7 +329,7 @@ fn text_window(ui: &mut Ui, state: &mut AppState, actions: &mut Vec<Action>) {
                     )
                     .desired_rows(9)
                     .desired_width(f32::INFINITY),
-            );
+            ).with_text_menu();
             ui.horizontal(|ui| {
                 ui.label("Add to category");
                 let library = state.recipes.library.as_ref().unwrap();

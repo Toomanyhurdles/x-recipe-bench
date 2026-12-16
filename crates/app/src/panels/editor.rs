@@ -6,6 +6,7 @@
 //! Ranges are the X-T4's menu ranges. A value another camera does not accept
 //! is reported by the camera when the photo is developed.
 
+use crate::panels::TextMenu;
 use super::hint;
 use crate::border::Border;
 use crate::state::AppState;
@@ -184,7 +185,8 @@ fn header(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>) {
             egui::TextEdit::singleline(&mut state.editor.name)
                 .hint_text("Name for a new recipe")
                 .desired_width(130.0),
-        );
+        )
+        .with_text_menu();
         let can = !state.editor.name.trim().is_empty() && !state.editor.settings.is_empty();
         if ui
             .add_enabled(can, egui::Button::new("Save as new"))
@@ -238,7 +240,8 @@ fn description(ui: &mut Ui, state: &mut AppState, action: &mut Option<Action>) {
                 .desired_rows(3)
                 // As wide as the panel already is: it wraps rather than widening it.
                 .desired_width(ui.available_width()),
-        );
+        )
+        .with_text_menu();
         if text.trim() != stored.trim() && ui.button("Save description").clicked() {
             *action = Some(Action::SaveDescription);
         }

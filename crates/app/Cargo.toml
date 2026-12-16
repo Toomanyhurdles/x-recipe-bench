@@ -8,7 +8,7 @@ edition.workspace = true
 xrp-camera = { path = "../camera" }
 xrp-recipes = { path = "../recipes" }
 trash = "5"
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
 # Pictures in memory, turning, cropping and resizing. JPEG reading and writing is craft-jpeg's.
 image = { version = "0.25", default-features = false, features = ["png", "tiff", "gif"] }
 craft-jpeg.workspace = true
@@ -19,6 +19,8 @@ ab_glyph = "0.2"
 epaint_default_fonts = "0.37"
 # Fetching a recipe page from a link the user pastes.
 ureq = { version = "2", default-features = false, features = ["tls"] }
+# Checking a downloaded update against the checksum GitHub lists.
+sha2 = "0.10"
 craft-develop.workspace = true
 craft-metadata.workspace = true
 craft-atomic.workspace = true

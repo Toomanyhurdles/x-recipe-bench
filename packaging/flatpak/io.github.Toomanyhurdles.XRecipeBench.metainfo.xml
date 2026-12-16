@@ -52,6 +52,11 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.24.0" date="2026-12-16">
+      <description>
+        <p>Paste works in every text field (Ctrl+V and a right-click menu). Recipes → Import now offers a web page link. Help → Check for updates, with Update now for the AppImage, and Help → Report a problem.</p>
+      </description>
+    </release>
     <release version="0.23.1" date="2026-12-15">
       <description>
         <p>The Flatpak finds the camera and frees it from the desktop's camera service.</p>

@@ -4,6 +4,7 @@
 //! per slot, named "C1 …", "C2 …", so they can be looked at and edited
 //! like any recipe.
 
+use crate::panels::TextMenu;
 use crate::camera_worker::{CameraCommand, RecipeJob};
 use crate::state::AppState;
 use eframe::egui;
@@ -70,7 +71,7 @@ impl SlotSets {
             } else {
                 ui.horizontal(|ui| {
                     ui.label("Name");
-                    ui.add(egui::TextEdit::singleline(&mut self.new_name).hint_text("Summer").desired_width(200.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.new_name).hint_text("Summer").desired_width(200.0)).with_text_menu();
                     let ok = !safe(&self.new_name).is_empty();
                     if ui.add_enabled(ok, egui::Button::new(format!("Save {} slots", slots.len()))).clicked() {
                         self.message = Some(self.save(state, &slots));

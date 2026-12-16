@@ -4,7 +4,7 @@
 # (made with `makepkg --printsrcinfo > .SRCINFO`) to
 # ssh://aur@aur.archlinux.org/x-recipe-bench.git
 pkgname=x-recipe-bench
-pkgver=0.23.1
+pkgver=0.24.0
 pkgrel=1
 pkgdesc="Develop Fujifilm RAF files through the camera's own engine over USB; recipe workbench"
 arch=('x86_64')

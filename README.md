@@ -21,7 +21,7 @@ FUJIFILM Corporation.
 **[Community: r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/)** ·
 **[Warranty note](#your-cameras-warranty)**
 
-Latest version: **0.23.1** (December 2026). Linux AppImage; Flatpak and Arch
+Latest version: **0.24.0** (December 2026). Linux AppImage; Flatpak and Arch
 (AUR) packages are being prepared; Windows is experimental.
 
 ## Status
@@ -279,9 +279,13 @@ All of this is in the free download: **[⬇ get the latest version](../../releas
 ## Help and community
 
 - **Questions, recipes and photos:** [r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/).
-- **Something went wrong:** [report a problem](../../issues/new?template=problem.yml).
-  The Log (Info · Camera · Log on the left) shows what happened; please
-  include its last lines.
+- **Something went wrong:** use **Help → Report a problem…** in the app. It
+  opens a GitHub issue form with the version, system, camera and the Log's
+  last lines already filled in; nothing is sent until you submit it. Or
+  [report a problem](../../issues/new?template=problem.yml) here.
+- **Updating:** **Help → Check for updates…** asks GitHub for the latest
+  version (only when you click it). The AppImage can update itself with
+  **Update now**; the old file is kept next to it as `….AppImage.old`.
 - **Tried it with your camera?** [Send a camera report](../../issues/new?template=camera-report.yml),
   whether it worked or not. It is the most useful help this project can get,
   especially for the untested slot writing on older bodies and the X-E5.

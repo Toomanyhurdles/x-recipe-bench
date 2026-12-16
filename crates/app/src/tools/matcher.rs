@@ -11,6 +11,7 @@
 //! compares the fine detail of larger renders to settle them.
 //! The exposure found is kept as the photo's own exposure, not in the recipe.
 
+use crate::panels::TextMenu;
 use super::{photo_or_hint, Owner, Purpose, Renders};
 use crate::camera_worker::RecipeJob;
 use crate::state::AppState;
@@ -344,7 +345,7 @@ impl Matcher {
                 ui.label(recipe.summary().into_iter().map(|(l, v)| format!("{l}: {v}")).collect::<Vec<_>>().join("  ·  "));
                 ui.horizontal(|ui| {
                     ui.label("Name");
-                    ui.text_edit_singleline(&mut self.name);
+                    ui.text_edit_singleline(&mut self.name).with_text_menu();
                     if exposure != 0 {
                         ui.checkbox(&mut self.keep_exposure, format!("Give this photo its exposure ({})", xrp_recipes::settings::exposure_label(exposure)));
                     }
