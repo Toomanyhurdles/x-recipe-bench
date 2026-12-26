@@ -27,7 +27,7 @@ project is run. Keep it current when something here changes.
 - **TMB** (thin menu bar): the bar of tabs down the left edge of the window.
   Each tab opens a *flyout*: Photos, Info · Camera · Log, Camera Slots,
   Histogram. Code: `crates/app/src/flyouts.rs`.
-- **Copies**: the 1, 2 or 4 versions of the selected photo in the Preview, each
+- **Copies**: the 1, 2, 4, 9 or 16 versions of the selected photo in the Preview, each
   with its own recipe. The *highlighted copy* is the one with the outline.
 - **Recipes folder**: `Recipes/` beside the program, one `.FP1` file per
   recipe, `categories.txt` for categories, never merged into one file.
@@ -56,6 +56,15 @@ project is run. Keep it current when something here changes.
   RAF (`DSCF1234.xmp`, the Lightroom/digiKam convention). Stars and labels
   use the standard fields; another program's sidecar is only added to.
   The old per-folder `X Recipe Bench.json` is read once and its notes moved.
+- The Photos flyout opens at 75 % of the window's width, with a Full width
+  button; it goes back to 75 % each time it closes. Pin and Undock unchanged.
+- While a changed look develops, a copy keeps its previous render, labelled
+  "previous render", never the out-of-camera picture, which could be taken
+  for the result. With several copies only the changed one develops again.
+- Updates: Help → Check for updates, only when clicked, full releases only.
+  Only the AppImage replaces itself (the old file is kept as `.old`).
+- Linux is the platform that matters. Windows stays experimental, and the
+  owner has nearly given up on cross-platform support (December 2026).
 - The Photos flyout's thumbnail grid stays as it is: marks show as small
   badges only on photos that have them; labels, marks and file operations
   are in the right-click menu. No folder tree and no filmstrip (owner's call).
@@ -76,7 +85,8 @@ project is run. Keep it current when something here changes.
 Developing and exporting; reading and uploading custom slots C1–C7 (kept after
 the camera is switched off); shutter-count range of a folder.
 
-Reported by a user (December 2026): X-M5 on Linux (X11) – developing and
+Reported by a user (December 2026): X-M5, firmware 1.30, on Pop!_OS
+(COSMIC, Wayland) with 0.22.1 – developing and
 exporting work, reading the custom slots works, uploading untested.
 
 ## Not yet confirmed on real hardware
@@ -94,6 +104,9 @@ Windows build (compiles and passes tests in CI; never run on a real PC).
   own it cannot develop real pictures, so previews show "failed"; with
   `XRP_SIMULATED_PICTURES=1` as well, it answers every develop with the
   uploaded RAF's preview JPEG, so the Tools can be tried end to end.
+  `XRP_SIMULATED_DELAY_MS=4000` makes each develop take that long, to see
+  what the Preview shows meanwhile. `XRB_TEST_RELEASE=file.json` stands in
+  for GitHub's latest-release answer in the update check.
 - `XRB_TEST_SAVE_DIR`, `XRB_TEST_EDITED` and `XRB_TEST_CARDS` let tests skip
   the tools' file dialogs and pretend a memory card is in.
 - `XRP_RECIPES_DIR`, `XDG_CONFIG_HOME` / `X_RECIPE_BENCH_CONFIG_DIR` and

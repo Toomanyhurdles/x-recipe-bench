@@ -1,8 +1,9 @@
 # X Recipe Bench
 
-Develop Fujifilm RAF files through the camera's own image processor, over USB,
-and build, organise and apply film recipes. The camera does the conversion, so
-the result matches its in-camera JPEGs.
+**Fujifilm film recipes on Linux, developed by your own camera.** Plug the
+camera in over USB, open your RAF files, and try, compare, build and organise
+recipes. The camera does the conversion, so the result matches its in-camera
+JPEGs.
 
 <p align="center">
 
@@ -33,7 +34,7 @@ Early, and tested narrowly. Read this before relying on it.
 | Camera | Firmware | Computer | Develop & export | Custom slots | Reported by |
 |---|---|---|---|---|---|
 | X-T4 | 2.12 | Linux (X11) | Works | Read and upload work (C1–C7) | project owner |
-| X-M5 | not reported | Linux (X11) | Works | Read works; upload not yet tested | friimaind |
+| X-M5 | 1.30 | Linux (Wayland, COSMIC) | Works | Read works; upload not yet tested | [friimaind](../../issues/1) |
 
 Other Fujifilm bodies that X RAW Studio supports may work too: every body
 from the X-Pro2 and X100F on can develop RAFs over USB. The app knows which
@@ -56,9 +57,13 @@ it worked or not. That is the most useful help this project can get.
   export, statistics, memory-card import, recipes from links, slot sets),
   XMP sidecars, colour labels, reject and export marks, per-photo exposure,
   clipping marks, perspective correction, TIFF/HEIF/JPEG XL export and
-  editable keyboard shortcuts. The camera code is unchanged since it was confirmed on
-  the X-T4, but these newer screens have mostly been tried on test computers.
-- **macOS:** never built. **Wayland:** untested (window snapping needs X11).
+  editable keyboard shortcuts. 0.24 made paste work everywhere and added the
+  update check and problem report in the Help menu. 0.25 added 3×3 and 4×4
+  comparisons and keeps the previous render on screen while a change
+  develops. These newer features have mostly been tried with a simulated
+  camera.
+- **macOS:** never built. **Wayland:** reported working on COSMIC (Pop!_OS)
+  with 0.22.1; window snapping needs X11.
 
 Software that talks to a camera over USB is used at your own risk.
 
@@ -80,8 +85,8 @@ once, the first time a camera is connected.
   X RAW Studio does not.
 - **The camera's own processing**: photos are developed by the camera, so
   they match its in-camera JPEGs exactly, film simulations included.
-- **Compare looks side by side**: up to sixteen copies (2, 4, 3×3 or 4×4) of a photo, each with a
-  different recipe.
+- **Compare looks side by side**: 2, 4, 9 (3×3) or 16 (4×4) copies of a
+  photo, each with a different recipe.
 - **Recipe library**: one `.FP1` file per recipe, categories, descriptions,
   import from X RAW Studio files, pasted text, or the look a photo was shot
   with.
@@ -164,7 +169,7 @@ One fixed screen, left to right:
 | Panel | What it is for |
 |---|---|
 | **TMB (thin menu bar)** | Tabs down the left edge, bunched at the top like browser tabs on their side. Rest the mouse on a tab and its flyout opens over the screen; move away and it closes after a moment. Click a tab, or press F1–F4, to open or close one at once; Esc closes it. **Pin** keeps a flyout open beside the bar and moves the preview aside. The tabs carry marks: the camera connection's colour and a red dot for new problems (Info · Camera · Log), and a green dot when a camera slot already holds the highlighted copy's recipe (Camera Slots). Timings can be changed in Settings. |
-| **Photos** (F1) | Thumbnails of the open folder, with stars, colour labels, reject and export marks, filters and sorting, over the whole window. Right-click a photo for labels, marks and copy, move or bin. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
+| **Photos** (F1) | Thumbnails of the open folder, with stars, colour labels, reject and export marks, filters and sorting. It opens over 75% of the window; **Full width** gives it all of it until it closes. Right-click a photo for labels, marks and copy, move or bin. Double-click a photo to choose it and close. **Undock** puts Photos in a window of its own instead, which stays open when you double-click. |
 | **Info · Camera · Log** (F2) | The selected photo's details, the camera connection, and a record of what happened. |
 | **Camera Slots** (F3) | The camera's custom slots C1–C7: read, upload a recipe, restore backups. |
 | **Histogram** (F4) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
@@ -186,7 +191,10 @@ All of this is in the free download: **[⬇ get the latest version](../../releas
 
 **Developing**
 - Sends a RAF to the camera and shows the picture the camera makes from it.
-- 1, 2, 4, 9 or 16 copies of the same photo with different recipes, each labelled.
+- 1, 2, 4, 9 or 16 copies of the same photo with different recipes, each
+  labelled. Only the copy you change is developed again.
+- While the camera develops a change, the previous render stays on screen,
+  labelled "previous render", until the new one arrives.
 - Zoom up to 800% with a navigator, and pan; rotate and flip; crop (free,
   fixed or custom shapes), straighten (by hand or Auto) and correct
   converging lines (by hand or Auto).

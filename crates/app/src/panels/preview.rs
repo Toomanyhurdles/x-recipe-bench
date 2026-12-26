@@ -1,5 +1,5 @@
 //! Preview: the selected photo, developed by the camera when one is
-//! connected. It can show 1, 2 or 4 copies of the photo, each with its own
+//! connected. It can show 1 to 16 copies of the photo, each with its own
 //! recipe, for comparing looks. Clicking a copy makes it the one that the
 //! recipe picker and the Editor change.
 

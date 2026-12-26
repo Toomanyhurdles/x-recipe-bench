@@ -36,7 +36,7 @@ pub struct Settings {
     pub export: crate::export::ExportOptions,
     /// How each photo has been turned, by file path. Only turned photos are listed.
     pub orientations: HashMap<String, Orientation>,
-    /// How many copies of the photo the Preview panel shows: 1, 2 or 4.
+    /// How many copies of the photo the Preview panel shows: 1, 2, 4, 9 or 16.
     pub preview_copies: usize,
     pub thumbnail_size: f32,
     pub develop_on_select: bool,
