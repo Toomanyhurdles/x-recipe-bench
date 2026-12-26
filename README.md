@@ -21,7 +21,7 @@ FUJIFILM Corporation.
 **[Community: r/X_Recipe_Bench](https://www.reddit.com/r/X_Recipe_Bench/)** ·
 **[Warranty note](#your-cameras-warranty)**
 
-Latest version: **0.24.0** (December 2026). Linux AppImage; Flatpak and Arch
+Latest version: **0.25.0** (December 2026). Linux AppImage; Flatpak and Arch
 (AUR) packages are being prepared; Windows is experimental.
 
 ## Status
@@ -80,7 +80,7 @@ once, the first time a camera is connected.
   X RAW Studio does not.
 - **The camera's own processing**: photos are developed by the camera, so
   they match its in-camera JPEGs exactly, film simulations included.
-- **Compare looks side by side**: up to four copies of a photo, each with a
+- **Compare looks side by side**: up to sixteen copies (2, 4, 3×3 or 4×4) of a photo, each with a
   different recipe.
 - **Recipe library**: one `.FP1` file per recipe, categories, descriptions,
   import from X RAW Studio files, pasted text, or the look a photo was shot
@@ -168,7 +168,7 @@ One fixed screen, left to right:
 | **Info · Camera · Log** (F2) | The selected photo's details, the camera connection, and a record of what happened. |
 | **Camera Slots** (F3) | The camera's custom slots C1–C7: read, upload a recipe, restore backups. |
 | **Histogram** (F4) | Red, green, blue and brightness for the highlighted copy, with a mark at either end when highlights or shadows are clipped. |
-| **Preview** | The selected photo as the camera develops it: 1, 2 or 4 copies side by side, each with its own recipe. |
+| **Preview** | The selected photo as the camera develops it: 1, 2, 4, 9 or 16 copies side by side, each with its own recipe. |
 | **Recipes** | The recipe list. The card for the recipe under the mouse opens to its left. |
 | **Editor** | Every setting of the current recipe, plus the border. Switches to two columns when one does not fit the window's height. |
 
@@ -186,7 +186,7 @@ All of this is in the free download: **[⬇ get the latest version](../../releas
 
 **Developing**
 - Sends a RAF to the camera and shows the picture the camera makes from it.
-- 1, 2 or 4 copies of the same photo with different recipes, each labelled.
+- 1, 2, 4, 9 or 16 copies of the same photo with different recipes, each labelled.
 - Zoom up to 800% with a navigator, and pan; rotate and flip; crop (free,
   fixed or custom shapes), straighten (by hand or Auto) and correct
   converging lines (by hand or Auto).

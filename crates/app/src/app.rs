@@ -117,6 +117,7 @@ impl App {
             copies: 4,
             active_copy: 0,
             parked: Default::default(),
+            held: Vec::new(),
             as_shot: None,
             recipes: RecipeState::new(Library::open(&paths::recipes_folder())),
             editor: EditorState { auto_render: settings.auto_render, ..Default::default() },

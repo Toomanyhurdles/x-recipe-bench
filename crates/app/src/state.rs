@@ -51,10 +51,10 @@ pub enum Slot {
 }
 
 /// How many camera-developed previews to keep in memory.
-const DEVELOPED_CACHE: usize = 24;
+const DEVELOPED_CACHE: usize = 40;
 
 /// The most copies of the photo the Preview panel can show side by side.
-pub const MAX_COPIES: usize = 4;
+pub const MAX_COPIES: usize = 16;
 
 /// The look on one copy of the photo in the Preview panel.
 ///
@@ -216,13 +216,17 @@ pub struct AppState {
     pub developing: Vec<PreviewKey>,
     /// Previews that failed, and why.
     pub develop_errors: Vec<(PreviewKey, String)>,
-    /// How many copies of the photo the Preview panel shows: 1, 2 or 4.
+    /// How many copies of the photo the Preview panel shows: 1, 2, 4, 9 or 16.
     pub copies: usize,
     /// Which copy recipes and the Editor apply to.
     pub active_copy: usize,
     /// The looks of the copies that are not the active one (see [`CopyLook`]).
     /// The entry at `active_copy` is unused while that copy is active.
     pub parked: [CopyLook; MAX_COPIES],
+    /// The last picture the camera made for each copy, kept on screen while
+    /// it develops the next one, so a change never flashes back to the
+    /// out-of-camera look. Only used while it is of the same photo.
+    pub held: Vec<Option<(PreviewKey, TextureHandle)>>,
     /// The settings the photo last loaded into the camera was shot with.
     pub as_shot: Option<(PathBuf, Profile)>,
     pub recipes: RecipeState,
@@ -646,12 +650,14 @@ impl AppState {
         self.recipes.description_draft = None;
     }
 
-    /// Shows 1, 2 or 4 copies of the photo.
+    /// Shows 1, 2, 4, 9 (3×3) or 16 (4×4) copies of the photo.
     pub fn set_copies(&mut self, copies: usize) {
         let copies = match copies {
             0 | 1 => 1,
             2 | 3 => 2,
-            _ => 4,
+            4..=8 => 4,
+            9..=15 => 9,
+            _ => 16,
         };
         if self.active_copy >= copies {
             // The highlighted copy would disappear. Keep its look instead:
@@ -761,6 +767,13 @@ impl AppState {
         if self.developed_for(&key).is_some() {
             return self.histograms.iter().find(|(k, _)| k == &key).map(|(_, h)| h);
         }
+        // While a change develops, the previous picture stays on screen: so
+        // does its histogram.
+        if let Some((held, _)) = self.held_for(self.active_copy, &key) {
+            if let Some((_, h)) = self.histograms.iter().find(|(k, _)| k == held) {
+                return Some(h);
+            }
+        }
         match &self.embedded_histogram {
             Some((raf, h)) if raf == &key.raf => Some(h),
             _ => None,
@@ -854,8 +867,26 @@ impl AppState {
         self.developed.retain(|(k, _)| k != &key);
         self.developed.push((key, texture));
         if self.developed.len() > DEVELOPED_CACHE {
-            drop(self.developed.remove(0));
+            // Forget the oldest picture that no copy is showing, so that
+            // with 9 or 16 copies the other copies never need developing again.
+            let shown: Vec<PreviewKey> = (0..self.copies).filter_map(|i| self.key_of(i)).collect();
+            let oldest = self.developed.iter().position(|(k, _)| !shown.contains(k)).unwrap_or(0);
+            drop(self.developed.remove(oldest));
         }
+    }
+
+    /// Remembers the picture copy `index` is showing, for `held_for`.
+    pub fn hold(&mut self, index: usize, key: PreviewKey, texture: TextureHandle) {
+        if self.held.len() < MAX_COPIES {
+            self.held.resize(MAX_COPIES, None);
+        }
+        self.held[index] = Some((key, texture));
+    }
+
+    /// The previous picture of copy `index`, while `key` (the same photo
+    /// with a changed look) is still being developed or has not been.
+    pub fn held_for(&self, index: usize, key: &PreviewKey) -> Option<&(PreviewKey, TextureHandle)> {
+        self.held.get(index)?.as_ref().filter(|(k, _)| k.raf == key.raf && k != key)
     }
 
     /// Forgets previews made with recipes, after recipe files changed.

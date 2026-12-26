@@ -63,7 +63,7 @@ impl Flyout {
         }
     }
 
-    /// How wide it opens; `None` for the whole room.
+    /// How wide it opens; `None` for a share of the room (Photos, see `place`).
     fn width(self) -> Option<f32> {
         match self {
             Flyout::Photos => None,
@@ -81,9 +81,11 @@ impl Flyout {
     }
 
     /// Where it opens: `room` is the space right of the bar (and of a pinned
-    /// panel), `tab` its tab in the bar.
-    fn place(self, room: Rect, tab: Rect) -> Rect {
+    /// panel), `tab` its tab in the bar. Photos takes 75% of the room's
+    /// width, or all of it when `full` (its Full width button).
+    fn place(self, room: Rect, tab: Rect, full: bool) -> Rect {
         match self {
+            Flyout::Photos if !full => Rect::from_min_size(room.min, Vec2::new(room.width() * PHOTOS_SHARE, room.height())),
             Flyout::Histogram => {
                 // As tall as the graph needs, level with its tab where it fits.
                 let size = Vec2::new(HISTOGRAM_GRAPH.x + 18.0, HISTOGRAM_GRAPH.y + 80.0).min(room.size());
@@ -128,7 +130,12 @@ pub struct Flyouts {
     left_at: Option<f64>,
     /// Closed during this frame: one more frame is needed to show it gone.
     closed: bool,
+    /// Photos is showing at full width. Back to 75% each time it closes.
+    photos_full: bool,
 }
+
+/// The share of the room's width the Photos flyout opens at.
+const PHOTOS_SHARE: f32 = 0.75;
 
 /// What the flyouts ask of the app.
 #[derive(Default)]
@@ -137,6 +144,8 @@ pub struct Outcome {
     pub undock: bool,
     /// The flyout's Pin or Unpin button was pressed.
     pin: bool,
+    /// The Photos Full width / 75% width button was pressed.
+    full: bool,
 }
 
 impl Flyouts {
@@ -151,6 +160,7 @@ impl Flyouts {
             self.closed = true;
         }
         self.left_at = None;
+        self.photos_full = false;
     }
 
     fn open(&mut self, flyout: Flyout, state: &mut AppState) {
@@ -242,7 +252,7 @@ impl Flyouts {
             let mut pin = false;
             let shown = panel.show(ui, |ui| {
                 let mut inner = Outcome::default();
-                content(ui, state, pinned, true, &mut inner);
+                content(ui, state, pinned, true, false, &mut inner);
                 pin = inner.pin;
                 outcome.undock |= inner.undock;
             });
@@ -279,7 +289,7 @@ impl Flyouts {
         };
         let room = ui.available_rect_before_wrap();
         let tab = tab_of(flyout);
-        let place = flyout.place(room, tab);
+        let place = flyout.place(room, tab, self.photos_full);
 
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("tmb_flyout"));
         let mut inner = Outcome::default();
@@ -297,9 +307,12 @@ impl Flyouts {
                     let size = place.size() - Vec2::splat(18.0);
                     ui.set_min_size(size);
                     ui.set_max_size(size);
-                    content(ui, state, flyout, false, &mut inner);
+                    content(ui, state, flyout, false, self.photos_full, &mut inner);
                 });
             });
+        if inner.full {
+            self.photos_full = !self.photos_full;
+        }
         outcome.undock |= inner.undock;
         let flyout_rect = shown.response.rect;
         // When the flyout opens right beside the bar, its tab joins it.
@@ -501,7 +514,8 @@ fn join_tab(ctx: &egui::Context, layer: egui::LayerId, tab: Rect, edge_x: f32, v
 }
 
 /// What a flyout shows. `pinned`: shown as a panel rather than flying out.
-fn content(ui: &mut Ui, state: &mut AppState, flyout: Flyout, pinned: bool, outcome: &mut Outcome) {
+/// `full`: Photos is flying out at full width.
+fn content(ui: &mut Ui, state: &mut AppState, flyout: Flyout, pinned: bool, full: bool, outcome: &mut Outcome) {
     // Every flyout starts with a header: its name, and the pin.
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(flyout.label()).strong().color(ui.visuals().weak_text_color()));
@@ -520,6 +534,14 @@ fn content(ui: &mut Ui, state: &mut AppState, flyout: Flyout, pinned: bool, outc
                     .on_hover_text("Show the photo list in a window of its own, which can go on another monitor and stays open.")
                     .clicked();
                 if !pinned {
+                    let (text, hint) = if full {
+                        ("75% width", "Make the photo list narrower again, so the preview shows beside it.")
+                    } else {
+                        ("Full width", "Let the photo list fill the window. It opens at 75% again next time.")
+                    };
+                    if ui.small_button(text).on_hover_text(hint).clicked() {
+                        outcome.full = true;
+                    }
                     ui.weak("Double-click a photo to choose it and close.");
                 }
             }

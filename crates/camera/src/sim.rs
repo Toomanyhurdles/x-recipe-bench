@@ -132,7 +132,11 @@ impl FakeCamera {
     /// The "developed" picture: placeholder bytes, or, with
     /// `XRP_SIMULATED_PICTURES` set, the preview JPEG inside the uploaded
     /// RAF (the same for every recipe), so the app's tools can be tried.
+    /// `XRP_SIMULATED_DELAY_MS` makes it take that long, like a real camera.
     fn picture(&self) -> Vec<u8> {
+        if let Some(ms) = std::env::var("XRP_SIMULATED_DELAY_MS").ok().and_then(|v| v.parse().ok()) {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
         if std::env::var_os("XRP_SIMULATED_PICTURES").is_some() {
             if let Some(jpeg) = self.uploaded.as_deref().and_then(craft_raw::embedded_jpeg_preview) {
                 return jpeg;

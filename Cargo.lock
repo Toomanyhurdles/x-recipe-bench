@@ -4369,7 +4369,7 @@ dependencies = [
 
 [[package]]
 name = "x-recipe-bench"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "ab_glyph",
  "craft-atomic",
@@ -4460,7 +4460,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xrp-camera"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "cc",
  "craft-metadata",
@@ -4471,7 +4471,7 @@ dependencies = [
 
 [[package]]
 name = "xrp-recipes"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "craft-atomic",
  "craft-xml",

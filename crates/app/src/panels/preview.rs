@@ -117,6 +117,8 @@ fn arrange(area: Rect, copies: usize, photo: Vec2) -> Vec<Rect> {
     // How large the photo comes out in a cell of this size.
     let scale = |cell: Vec2| (cell.x / photo.x).min(cell.y / photo.y);
     match copies {
+        16 => grid(4, 4),
+        9 => grid(3, 3),
         4 => grid(2, 2),
         2 => {
             let (beside, stacked) = (grid(2, 1), grid(1, 2));
@@ -180,12 +182,14 @@ fn toolbar_group(ui: &mut Ui, state: &mut AppState, key: &crate::events::Preview
     match index {
         0 => {
             ui.label("Copies");
-            for count in [1usize, 2, 4] {
+            for count in [1usize, 2, 4, 9, 16] {
                 let label = count.to_string();
                 let hover = match count {
                     1 => "Show the photo once.",
                     2 => "Show two copies, each with its own recipe.",
-                    _ => "Show four copies, each with its own recipe.",
+                    4 => "Show four copies (2×2), each with its own recipe.",
+                    9 => "Show nine copies (3×3), each with its own recipe. Only the copy you change is developed again.",
+                    _ => "Show sixteen copies (4×4), each with its own recipe. Only the copy you change is developed again.",
                 };
                 if ui.selectable_label(state.copies == count, label).on_hover_text(hover).clicked() {
                     state.set_copies(count);
@@ -308,7 +312,7 @@ pub fn marks_row(ui: &mut Ui, state: &mut AppState, raf: &std::path::Path) {
 /// Draws one copy of the photo in `cell`, with its label, and reports what
 /// the mouse did there: click to highlight, wheel to zoom, drag to move
 /// around, double-click to see the whole photo again.
-fn copy(ui: &mut Ui, state: &AppState, index: usize, cell: Rect) -> Touch {
+fn copy(ui: &mut Ui, state: &mut AppState, index: usize, cell: Rect) -> Touch {
     let mut touch = Touch::default();
     let Some(key) = state.key_of(index) else { return touch };
     let orientation = state.orientation_of(&key.raf);
@@ -330,13 +334,22 @@ fn copy(ui: &mut Ui, state: &AppState, index: usize, cell: Rect) -> Touch {
     // The camera's version if it has been made, otherwise the picture stored
     // in the file, which shows the original look. While the peek key is
     // held, the original; for RAW+JPEG shots it can be the camera's JPEG.
-    let developed = state.developed_for(&key);
+    // While a changed look is being developed, the copy keeps showing the
+    // camera's previous picture (labelled as such) rather than flashing back
+    // to the picture stored in the file, which could be mistaken for the
+    // result of the change.
+    if let Some(texture) = state.developed_for(&key).cloned() {
+        state.hold(index, key.clone(), texture);
+    }
+    let held = if state.developed_for(&key).is_none() { state.held_for(index, &key).cloned() } else { None };
+    let developed = state.developed_for(&key).or(held.as_ref().map(|(_, t)| t));
+    let showing_previous = held.is_some();
     let original = original_texture(state, &key.raf);
     let showing_developed = developed.is_some() && !(state.peek && index == state.active_copy) && !(key.recipe.is_none() && state.camera_jpeg_view && camera_jpeg(state, &key.raf).is_some());
     let shown = if showing_developed { developed } else { original };
     let overlay = state.zebras.then(|| {
         if showing_developed {
-            state.clipping_for(&key)
+            state.clipping_for(held.as_ref().map(|(k, _)| k).unwrap_or(&key))
         } else {
             state.clipping_for(&crate::state::AppState::embedded_key(&key.raf))
         }
@@ -372,12 +385,14 @@ fn copy(ui: &mut Ui, state: &AppState, index: usize, cell: Rect) -> Touch {
     // The label: which recipe is on this copy, and what state it is in.
     let look = state.look_name_of(index);
     let error = state.develop_errors.iter().find(|(k, _)| k == &key).map(|(_, m)| m.as_str());
-    let status = if developed.is_some() {
+    let status = if developed.is_some() && !showing_previous {
         None
     } else if state.developing.contains(&key) {
-        Some("developing…")
+        Some(if showing_previous { "previous render · developing…" } else { "developing…" })
     } else if error.is_some() {
-        Some("failed")
+        Some(if showing_previous { "previous render · failed" } else { "failed" })
+    } else if showing_previous {
+        Some("previous render · not developed yet")
     } else if key.recipe.is_some() {
         Some("not developed yet")
     } else {
